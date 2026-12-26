@@ -1,6 +1,6 @@
 # CastBox360
 
-**Cast your PC screen, a browser tab or a video file to a homebrew Xbox 360, with sound.**
+**Cast your PC screen, your Android phone, a browser tab or a video file to a homebrew Xbox 360, with sound.**
 
 Like a Chromecast, but the receiver is your old Xbox 360.
 
@@ -8,6 +8,7 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 - sound in sync, played on the TV only
 - the console is found automatically, and a one-second network test picks the best settings for you
 - browser extension for Opera GX, Chrome and Edge: send the whole tab, or **just the video**
+- Android app (under 100 KB, Android 5.0 and newer): the whole phone on the TV, YouTube included
 - video files are buffered ahead on the console, so small Wi-Fi drops do not show
 - the TV does not dim while you cast, even if you do not touch the controller
 - everything stays on your local network: no account, no server, no internet needed on the console
@@ -17,12 +18,12 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 
 **In short:** run `Install.bat` on the PC, start CastBox360 on the Xbox, then click the browser extension. That's it.
 
-[What you need](#what-you-need) · [Install](#install) · [Use it](#use-it) · [1080p](#set-your-console-to-1080p) · [Problems](#problems) · [What's next](#whats-next)
+[What you need](#what-you-need) · [Install](#install) · [Use it](#use-it) · [Android phone](#android-phone) · [1080p](#set-your-console-to-1080p) · [Problems](#problems) · [What's next](#whats-next)
 
 ## What you need
 
 - an Xbox 360 that runs homebrew, with a launcher such as Aurora
-- a Windows PC with [Python 3.10 or newer](https://www.python.org/downloads/) (tick **Add python.exe to PATH** during the install)
+- a Windows PC (it prepares the Xbox program, even if you only cast from a phone) with [Python 3.10 or newer](https://www.python.org/downloads/) (tick **Add python.exe to PATH** during the install)
 - the PC and the console on the same network (a cable is best, Wi-Fi works)
 
 ## Install
@@ -59,6 +60,18 @@ Press **B** on the controller to stop. Press **B** again to leave the program.
 
 While you cast, the PC is silent and the sound comes out of the TV, so there is no echo. It comes back when you stop.
 
+## Android phone
+
+1. On the phone, open [CastBox360.apk](https://github.com/underplayer100/CastBox360/raw/main/android/CastBox360.apk) and install it. Android warns you because the app does not come from the Play Store: allow your browser to install apps. The [source code](android) is here if you want to check it or build it yourself.
+2. Start **CastBox360** on the Xbox, with the phone on the same Wi-Fi.
+3. Open the app and tap **Cast to the Xbox**. Android asks for two or three permissions, then the phone is on the TV.
+4. Open YouTube, your photos, a game... and turn the phone sideways to fill the TV.
+
+- **Sound**: it needs Android 10 or newer, and the phone is silent meanwhile. Android calls this permission "record audio", but the microphone is never opened. On older phones the sound stays on the phone. A few apps do not let others capture their sound.
+- **Full screen videos**: the black bars on the sides of long phones are removed by themselves.
+- Everything visible on the phone is on the TV, **notifications included**. Turn on "Do not disturb" if you want privacy.
+- To stop: the app, its notification, or **B** on the controller.
+
 ## Set your console to 1080p
 
 Check this once: the console may be set to a lower resolution than your TV can show. A higher one makes everything sharper, not only the cast.
@@ -72,7 +85,7 @@ Check this once: the console may be set to a lower resolution than your TV can s
 
 The setting is saved. If the console goes back to a low resolution after a restart, turn off **Display Discovery** in the same menu.
 
-The cast itself is always 720p. The Xbox 360 has no H.264 decoder that homebrew can use, so every frame is decoded by our own code. The console then scales the picture to your TV.
+The cast itself is always 720p. Every frame is a JPEG picture decoded by our own code. The console also has a hidden H.264 decoder, documented by [HG-ERIK](https://github.com/HG-ERIK/Xbox360-GPU-Video-Decoding), but CastBox360 does not use it yet. The console then scales the picture to your TV.
 
 ## Network: it adapts by itself
 
@@ -95,7 +108,7 @@ When a cast starts, a short test measures your network and chooses the frame rat
 
 ## What's next
 
-- **Casting from a phone** is the next big step. For now you need a Windows PC.
+- Testing on more phones, consoles and exploits. Your reports decide what gets fixed first.
 
 Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/CastBox360/issues) and say which console, launcher and browser you use.
 
@@ -103,6 +116,7 @@ Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/C
 
 - `xbox/src` is the receiver, in C: a tiny web and WebSocket server, a JPEG decoder running on several cores, and an audio and video clock.
 - `xbox/build.py` compiles it with Zig and grafts it into a copy of [Butterscotch 360](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix), an open source homebrew program, which gives us a window, the network and the controller. The file is downloaded from its own page and checked. No Xbox program is stored in this repository.
+- `android` is the phone app: Java, plus a tiny JPEG encoder in C (NEON on phones). `python android/build.py` builds it with the Android SDK, without Gradle.
 - `pc` has the screen and video senders, `extension` is the browser extension.
 - The messages are described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 

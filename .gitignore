@@ -4,3 +4,6 @@ __pycache__/
 *.xex
 xbox/base/
 xbox/CastBox360/
+android/build/
+*.jks
+*.keystore

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="intro">Shows your phone on the TV, with sound: YouTube, photos, games…</string>
+    <string name="step">Open CastBox360 on the Xbox, on the same Wi-Fi, then press the button.</string>
+    <string name="start">Cast to the Xbox</string>
+    <string name="stop">Stop</string>
+    <string name="sound">Sound on the TV (the phone is silent meanwhile)</string>
+    <string name="old_sound">Your Android version cannot send the sound (Android 10 or newer is needed): it stays on the phone.</string>
+    <string name="tip">Turn the phone sideways to fill the TV.</string>
+    <string name="address">Xbox address (only if it is not found)</string>
+    <string name="searching">Looking for the Xbox…</string>
+    <string name="not_found">No Xbox found. Is CastBox360 open on the console? Is the phone on the same Wi-Fi?</string>
+    <string name="testing">Testing the network…</string>
+    <string name="casting">Casting: %1$d fps</string>
+    <string name="slow">Slow Wi-Fi: move closer to the router.</string>
+    <string name="ended">Cast stopped.</string>
+    <string name="lost">Connection with the Xbox lost.</string>
+    <string name="refused">Screen capture was not allowed.</string>
+    <string name="channel">Cast in progress</string>
+</resources>
