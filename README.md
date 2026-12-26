@@ -9,6 +9,7 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 - the console is found automatically, and a one-second network test picks the best settings for you
 - browser extension for Opera GX, Chrome and Edge: send the whole tab, or **just the video**
 - video files are buffered ahead on the console, so small Wi-Fi drops do not show
+- the TV does not dim while you cast, even if you do not touch the controller
 - everything stays on your local network: no account, no server, no internet needed on the console
 
 > Unofficial hobby project, not affiliated with Microsoft. It needs an Xbox 360 that can already run homebrew

@@ -605,6 +605,10 @@ __attribute__((section(".text.entry"), noreturn)) void entry(u32 *ls) {
         if (get_proc_address(mod, ORDINALS[i], &F[i]) && !x)
             x = 1000 + i;
     }
+    // XamResetInactivity: called while casting, like video apps do, so the console does not dim the picture or turn off.
+    // It only says "someone is here", no setting is changed: the normal screen saver comes back after the cast.
+    u32 stay_awake = 0, last_awake = 0;
+    get_proc_address(mod, 0x1a1, &stay_awake);
     u32 os = MAX_FRAME + 0x1000 + WORKERS * ((sizeof(Worker) + 255) & ~127u);
     u32 oe = (os + sizeof(Audio) + 127) & ~127u;
     sz = oe + sizeof(State);
@@ -740,6 +744,10 @@ __attribute__((section(".text.entry"), noreturn)) void entry(u32 *ls) {
             if (buttons() & 0x2000)
                 quit(S);
             continue;
+        }
+        if (stay_awake && ticks() - last_awake > 12176) { // once per second
+            last_awake = ticks();
+            call_fn(stay_awake, 0, 0, 0, 0, 0, 0);
         }
         u32 displayed = E->displayed, avail = E->written - displayed, now = ticks();
         BARRIER;
