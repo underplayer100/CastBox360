@@ -27,18 +27,18 @@ async function search() {
 
 async function cast(ip) {
   try {
-    const { id: tab, width, height } = await currentTab(), mode = $('mode').value;
+    const { id: tab, width, height } = await currentTab(), mode = $('mode').value, size = $('size').value;
     const video = mode === 'video' ? await enlargeVideo(tab) : { shape: 0 };
     if (!video) throw new Error(msg('noVideo'));
     say(msg('testing'));
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab });
-    await chrome.storage.local.set({ ip, mode, tab });
+    await chrome.storage.local.set({ ip, mode, size, tab });
     if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument();
     await chrome.offscreen.createDocument({ url: 'cast.html', reasons: ['USER_MEDIA'], justification: 'Send the tab to the Xbox 360' });
-    const r = await chrome.runtime.sendMessage({ to: 'cast', streamId, ip, shape: video.shape, view: width / height });
+    const r = await chrome.runtime.sendMessage({ to: 'cast', streamId, ip, size, shape: video.shape, view: width / height });
     if (r && r.error) throw new Error(r.error);
     await playVideo(tab); // the console is ready: the video starts again, nothing is lost
-    say(msg('casting') + (r && r.level ? ' ' + msg('net_' + r.level) : ''));
+    say(msg('casting') + (r && r.hd ? ' 1080p.' : '') + (r && r.level ? ' ' + msg('net_' + r.level) : '') + (r && r.warning ? ' ' + msg(r.warning) : ''));
     $('stop').hidden = false;
   } catch (e) {
     const { tab } = await chrome.storage.local.get('tab');
@@ -67,8 +67,9 @@ async function restorePage() {
 
 async function start() {
   document.querySelectorAll('[data-i18n]').forEach(e => e.textContent = msg(e.dataset.i18n));
-  const { mode } = await chrome.storage.local.get('mode');
+  const { mode, size } = await chrome.storage.local.get(['mode', 'size']);
   if (mode === 'video' || mode === 'tab') $('mode').value = mode;
+  if (size === '720' || size === '1080') $('size').value = size;
   $('search').onclick = search;
   $('stop').onclick = async () => { await chrome.offscreen.closeDocument(); await restorePage(); $('stop').hidden = true; say(msg('stopped')); search(); };
   if (await chrome.offscreen.hasDocument()) { $('stop').hidden = false; say(msg('casting')); } else search();

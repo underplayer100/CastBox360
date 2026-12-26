@@ -9,6 +9,7 @@ typedef int i32;
 #define PORT 7360
 #define STRIPS 12
 #define WORKERS 5
+#define LANES 8          // most parallel connections
 #define SURFACES 10      // decoded frames kept ahead
 #define STORE 0x2000000u // store of compressed frames: 32 MB
 #define QUEUE 1024u
@@ -45,6 +46,13 @@ i32 audio_close(u32 drv);
 TH(audio_close, 0x821aa2c0);
 i32 audio_submit(u32 drv, float *frame);
 TH(audio_submit, 0x821aa2b0);
+// D3DXCompileShader(src, length, 0, 0, "main", profile, 0, &code, &errors, 0)
+i32 compile_shader(const char *src, u32 len, const char *entry, const char *profile, u32 **code, u32 **errors);
+__asm__(".text\ncompile_shader:\n mflr 0\n stw 0,4(1)\n stwu 1,-0x90(1)\n mr 10,7\n stw 8,84(1)\n mr 8,6\n mr 7,5\n li 5,0\n "
+        "li 6,0\n li 9,0\n stw 9,92(1)\n lis 12,0x821fcda0@h\n ori 12,12,0x821fcda0@l\n mtctr 12\n bctrl\n addi 1,1,0x90\n "
+        "lwz 0,4(1)\n mtlr 0\n blr\n");
+u32 create_pixel_shader(u32 code);
+TH(create_pixel_shader, 0x821e7690);
 // Indirect call: r3 = function, arguments shifted by one register.
 u32 call_fn(u32 fn, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f);
 __asm__(".text\ncall_fn:\n mflr 0\n stw 0,4(1)\n stwu 1,-0x90(1)\n mtctr 3\n mr 3,4\n mr 4,5\n mr 5,6\n mr 6,7\n mr 7,8\n mr "
@@ -260,8 +268,8 @@ static i32 READ(void *io, u8 *d, u32 n) {
 }
 // State shared by the network, decode and main threads (the main one draws at every TV refresh).
 typedef struct {
-    u32 pos, end, ts, g, n[STRIPS];
-} Frame; // g: 64-line strips per JPEG (1, or 3 for 'CAS4')
+    u32 pos, end, ts, g, hd, n[STRIPS];
+} Frame; // g: strips per JPEG (1, or 3 for 'CAS4'); hd: 1920x1080 with strips of 96 lines instead of 1280x720 with 64
 typedef struct {
     u8 *res;
     volatile u32 write_idx, read_idx, read_pos;
@@ -274,16 +282,54 @@ typedef struct {
     Jobs *jobs;
     Worker *self;
     Audio *S;
-    u32 pitch;
-    u8 *px[SURFACES];
+    u32 pitch[2], can_hd, last_hd, hd[SURFACES]; // [0]: 720p, [1]: 1080p
+    u8 *px[2][SURFACES];
     u8 *shadow;
     u32 version[STRIPS], surface_version[SURFACES][STRIPS];
     u32 ts[SURFACES];
     volatile u32 written, displayed;
     volatile i32 base;
     volatile u32 connected, sock, stop;
+    u32 sharp;
     volatile u32 shown, repeated, skips, starved, received, decode_ticks;
 } State;
+// Any connection that is not raw TCP: HTTP status, or start of a WebSocket (returns 1). 'first' holds the 4 bytes already read.
+static i32 answer_http(State *E, u32 *io, u32 first) {
+    u32 *F = E->F, c = io[1];
+    Audio *S = E->S;
+    char req[2000], rep[900], inf[600];
+    *(u32 *)req = first;
+    char *z = put_str(inf, "{\"cast\":"); // 4 or more: 1080p
+    z = put_num(z, E->can_hd ? 4 : 3);
+    z = put_str(z, ",\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\",\"output\":\"");
+    z = put_num(z, E->out_w);
+    z = put_str(z, "x");
+    z = put_num(z, E->out_h);
+    z = put_str(z, "\",\"audio\":\"");
+    z = put_hex(z, S->res);
+    u32 val[] = {S->callbacks, S->w,        S->underruns, S->skips,   E->received,
+                 E->shown,     E->repeated, E->skips,     E->starved, E->decode_ticks, E->sharp != 0};
+    const char *nm = "audio_callbacks\0audio_received\0audio_underruns\0audio_skips\0frames\0shown\0repeated\0skipped\0starved\0decode_ticks\0sharp";
+    z = put_str(z, "\"");
+    for (u32 i = 0; i < 11; i++) {
+        z = put_str(z, ",\"");
+        z = put_str(z, nm);
+        z = put_str(z, "\":");
+        z = put_num(z, val[i]);
+        while (*nm)
+            nm++;
+        nm++;
+    }
+    put_str(z, "}");
+    i32 k2 = handshake(io, req, rep, inf);
+    if (k2 >= 0) {
+        u32 l = 0;
+        while (rep[l])
+            l++;
+        call_fn(F[SEND], 1, c, (u32)rep, l, 0, 0);
+    }
+    return k2;
+}
 static void network_main(State *E) {
     u32 *F = E->F, listener = E->listener, buf = E->buf;
     Jobs *jobs = E->jobs;
@@ -299,8 +345,15 @@ static void network_main(State *E) {
         call_fn(F[IOCTL], 1, c, 0x8004667e, (u32)&one, 0, 0);
         one = 1;
         call_fn(F[SETOPT], 1, c, 6, 1, (u32)&one, 4);
-        u32 io[2] = {F[RECV], c};
-        Stream fx = {io, 0, 0, {0, 0, 0, 0}, 0};
+        u32 ios[LANES][2], *io = ios[0];
+        Stream fs[LANES], *fx = fs;
+        for (u32 i = 0; i < LANES; i++) {
+            ios[i][0] = F[RECV];
+            fs[i].io = ios[i];
+            fs[i].ws = 0;
+            fs[i].left = fs[i].mi = 0;
+        }
+        io[1] = c;
         u32 e[4 + STRIPS], have_tag = 0;
         one = 15000;
         call_fn(F[SETOPT], 1, c, 0xffff, 0x1006, (u32)&one, 4);
@@ -312,42 +365,14 @@ static void network_main(State *E) {
             e[0] == TAG('V', 'O', 'I', 'E') || e[0] == TAG('T', 'E', 'S', 'T'))
             have_tag = 4;
         else {
-            char req[2000], rep[900], inf[600];
-            *(u32 *)req = e[0];
-            char *z = put_str(inf, "{\"cast\":3,\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\",\"output\":\"");
-            z = put_num(z, E->out_w);
-            z = put_str(z, "x");
-            z = put_num(z, E->out_h);
-            z = put_str(z, "\",\"audio\":\"");
-            z = put_hex(z, S->res);
-            u32 val[] = {S->callbacks, S->w,        S->underruns, S->skips,   E->received,
-                         E->shown,     E->repeated, E->skips,     E->starved, E->decode_ticks};
-            const char *nm = "audio_callbacks\0audio_received\0audio_underruns\0audio_skips\0frames\0shown\0repeated\0skipped\0starved\0decode_ticks";
-            z = put_str(z, "\"");
-            for (u32 i = 0; i < 10; i++) {
-                z = put_str(z, ",\"");
-                z = put_str(z, nm);
-                z = put_str(z, "\":");
-                z = put_num(z, val[i]);
-                while (*nm)
-                    nm++;
-                nm++;
-            }
-            put_str(z, "}");
-            i32 k2 = handshake(io, req, rep, inf);
-            if (k2 >= 0) {
-                u32 l = 0;
-                while (rep[l])
-                    l++;
-                call_fn(F[SEND], 1, c, (u32)rep, l, 0, 0);
-            }
+            i32 k2 = answer_http(E, io, e[0]);
             if (k2 < 1) {
                 call_fn(F[SHUT], 1, c, 1, 0, 0, 0);
                 sleep_ms(30);
                 call_fn(F[CLOSE], 1, c, 0, 0, 0, 0);
                 continue;
             }
-            fx.ws = 1;
+            fx->ws = 1;
         }
         S->movie = 0;
         S->target = 4800;
@@ -360,32 +385,31 @@ static void network_main(State *E) {
         E->displayed = E->written;
         E->sock = c;
         E->stop = 0;
-        u32 first = 1, lanes[8], lane_count = 1, lane = 0;
-        lanes[0] = c;
+        u32 first = 1, lane_count = 1, lane = 0;
         BARRIER;
         for (;;) {
-            io[1] = lanes[lane++ % lane_count]; // whole messages arrive in turn on the parallel connections
+            fx = &fs[lane++ % lane_count]; // whole messages arrive in turn on the parallel connections
             // messages: see docs/PROTOCOL.md
-            if (!have_tag && !stream_read(&fx, (u8 *)e, 4))
+            if (!have_tag && !stream_read(fx, (u8 *)e, 4))
                 break;
             have_tag = 0;
             if (e[0] == TAG('T', 'E', 'S', 'T')) { // speed test: read and drop m bytes, then answer
                 u32 m, ok2 = 1;
-                if (!stream_read(&fx, (u8 *)&m, 4) || m > 0x400000)
+                if (!stream_read(fx, (u8 *)&m, 4) || m > 0x400000)
                     break;
                 while (m && ok2) {
                     u32 g = m < MAX_FRAME ? m : MAX_FRAME;
-                    ok2 = stream_read(&fx, (u8 *)buf, g);
+                    ok2 = stream_read(fx, (u8 *)buf, g);
                     m -= g;
                 }
                 u8 echo[3] = {0x82, 1, 8};
-                if (!ok2 || (i32)call_fn(F[SEND], 1, c, (u32)echo + (fx.ws ? 0 : 2), fx.ws ? 3 : 1, 0, 0) <= 0)
+                if (!ok2 || (i32)call_fn(F[SEND], 1, c, (u32)echo + (fx->ws ? 0 : 2), fx->ws ? 3 : 1, 0, 0) <= 0)
                     break;
                 continue;
             }
             if (e[0] == TAG('S', 'O', 'N', 'S')) {
                 u32 n;
-                if (!stream_read(&fx, (u8 *)&n, 4) || n & 3 || n > 65536)
+                if (!stream_read(fx, (u8 *)&n, 4) || n & 3 || n > 65536)
                     break;
                 n >>= 2;
                 while (S->w + n - S->r > RING && S->movie && !E->stop)
@@ -394,7 +418,7 @@ static void network_main(State *E) {
                     u32 o = S->w & (RING - 1), g = RING - o;
                     if (g > n)
                         g = n;
-                    if (!stream_read(&fx, (u8 *)&S->a[o * 2], g * 4))
+                    if (!stream_read(fx, (u8 *)&S->a[o * 2], g * 4))
                         break;
                     BARRIER;
                     S->w += g;
@@ -406,7 +430,7 @@ static void network_main(State *E) {
             }
             if (e[0] == TAG('V', 'O', 'I', 'E')) {
                 u32 m;
-                if (!stream_read(&fx, (u8 *)&m, 4) || m < 1 || m > 8 || fx.ws || lane_count > 1)
+                if (!stream_read(fx, (u8 *)&m, 4) || m < 1 || m > LANES || lane_count > 1)
                     break;
                 u32 tries = 0;
                 while (lane_count < m && tries++ < 150) {
@@ -419,18 +443,30 @@ static void network_main(State *E) {
                     call_fn(F[IOCTL], 1, z, 0x8004667e, (u32)&one, 0, 0);
                     one = 15000;
                     call_fn(F[SETOPT], 1, z, 0xffff, 0x1006, (u32)&one, 4);
-                    lanes[lane_count++] = z;
+                    ios[lane_count][1] = z;
+                    if (fx->ws) {
+                        u32 q;
+                        if (!READ(ios[lane_count], (u8 *)&q, 4) || answer_http(E, ios[lane_count], q) != 1) {
+                            call_fn(F[SHUT], 1, z, 1, 0, 0, 0);
+                            call_fn(F[CLOSE], 1, z, 0, 0, 0, 0);
+                            continue;
+                        }
+                        fs[lane_count].ws = 1;
+                    }
+                    one = 1;
+                    call_fn(F[SETOPT], 1, z, 6, 1, (u32)&one, 4);
+                    lane_count++;
                 }
                 lane = 0;
                 if (lane_count < m)
                     break;
-                u8 ok1 = 9;
-                call_fn(F[SEND], 1, c, (u32)&ok1, 1, 0, 0);
+                u8 ok1[3] = {0x82, 1, 9};
+                call_fn(F[SEND], 1, c, (u32)ok1 + (fx->ws ? 0 : 2), fx->ws ? 3 : 1, 0, 0);
                 continue;
             }
             if (e[0] == TAG('D', 'E', 'L', 'A') || e[0] == TAG('F', 'I', 'L', 'M')) {
                 u32 m;
-                if (!stream_read(&fx, (u8 *)&m, 4) || m < 40 || m > 8000)
+                if (!stream_read(fx, (u8 *)&m, 4) || m < 40 || m > 8000)
                     break;
                 if (e[0] == TAG('F', 'I', 'L', 'M'))
                     S->movie = 1;
@@ -438,7 +474,7 @@ static void network_main(State *E) {
                 S->target = m * 48;
                 continue;
             }
-            if ((e[0] != TAG('C', 'A', 'S', '2') && e[0] != TAG('C', 'A', 'S', '4')) || !stream_read(&fx, (u8 *)(e + 1), sizeof e - 4))
+            if ((e[0] != TAG('C', 'A', 'S', '2') && e[0] != TAG('C', 'A', 'S', '4')) || !stream_read(fx, (u8 *)(e + 1), sizeof e - 4))
                 break;
             u32 tot = 0, ok = 1;
             for (i32 i = 0; i < STRIPS; i++) {
@@ -446,7 +482,8 @@ static void network_main(State *E) {
                     ok = 0;
                 tot += (e[4 + i] + 127) & ~127u;
             }
-            if (!ok || e[1] != 1280 || e[2] != 720 || tot > MAX_FRAME)
+            u32 hd = E->can_hd && e[1] == 1920 && e[2] == 1080;
+            if (!ok || (!hd && (e[1] != 1280 || e[2] != 720)) || tot > MAX_FRAME)
                 break;
             u32 o = E->write_pos & (STORE - 1), pos = o + tot > STORE
                                                           ? E->write_pos + STORE - o
@@ -460,10 +497,11 @@ static void network_main(State *E) {
             q->pos = pos;
             q->end = pos + tot;
             q->ts = e[3];
+            q->hd = hd;
             q->g = e[0] == TAG('C', 'A', 'S', '4') ? 3 : 1;
             for (i32 i = 0; i < STRIPS; i++) {
                 q->n[i] = e[4 + i];
-                if (e[4 + i] && !stream_read(&fx, (u8 *)a, e[4 + i])) {
+                if (e[4 + i] && !stream_read(fx, (u8 *)a, e[4 + i])) {
                     ok = 0;
                     break;
                 }
@@ -495,7 +533,7 @@ static void network_main(State *E) {
                 reply[2] = E->late;
                 E->late = 0;
             }
-            if ((i32)call_fn(F[SEND], 1, c, (u32)reply + (fx.ws ? 0 : 2), fx.ws ? 3 : 1, 0, 0) <= 0)
+            if ((i32)call_fn(F[SEND], 1, c, (u32)reply + (fx->ws ? 0 : 2), fx->ws ? 3 : 1, 0, 0) <= 0)
                 break;
         }
         E->flush = 1;
@@ -509,7 +547,7 @@ static void network_main(State *E) {
         S->movie = 0;
         S->r = S->w;
         for (u32 i = 0; i < lane_count; i++)
-            call_fn(F[CLOSE], 1, lanes[i], 0, 0, 0, 0);
+            call_fn(F[CLOSE], 1, ios[i][1], 0, 0, 0, 0);
     }
 }
 // Decode thread: drains the store slightly ahead of the display. Replies: 2 = unreadable frame, 3 = running late (the sender
@@ -526,9 +564,17 @@ static void decode_main(State *E) {
         while (E->written - E->displayed >= SURFACES - 2 && !E->flush)
             sleep_ms(1);
         if (!E->flush) {
-            u32 t0 = ticks(), k = (E->written + 1) % SURFACES, g = q->g, hb = 64 * g, ok = 1,
+            u32 t0 = ticks(), k = (E->written + 1) % SURFACES, g = q->g, hd = q->hd, pitch = E->pitch[hd], ok = 1,
+                hb = (hd ? 96 : 64) * g, width = hd ? 1920 : 1280, height = hd ? 1080 : 720,
                 a = (u32)E->res + (q->pos & (STORE - 1));
-            jobs->pitch = E->pitch;
+            jobs->pitch = pitch;
+            if (hd != E->last_hd) { // other size: the working copy starts again from black
+                E->last_hd = hd;
+                for (u32 i = 0; i < 1080 * E->pitch[E->can_hd] / 4; i++)
+                    ((u32 *)E->shadow)[i] = 0xff000000;
+                for (u32 i = 0; i < STRIPS; i++)
+                    E->version[i]++;
+            }
             if ((i32)(t0 - q->ts - (u32)E->base) - (i32)E->delay > 0)
                 E->late = 3;
             for (u32 i = 0; i < STRIPS; i++) {
@@ -538,10 +584,10 @@ static void decode_main(State *E) {
                 b->n = q->n[i];
                 b->res = 0;
                 a += (b->n + 127) & ~127u;
-                b->h = y >= 720 ? 0 : 720 - y < hb ? 720 - y : hb;
-                b->dst = E->px[k] + y * E->pitch;
-                b->shadow = E->shadow + y * E->pitch;
-                if (b->n && jpeg_size(b->src, b->n) != (1280u << 16 | b->h)) {
+                b->h = y >= height ? 0 : height - y < hb ? height - y : hb;
+                b->dst = E->px[hd][k] + y * pitch;
+                b->shadow = E->shadow + y * pitch;
+                if (b->n && jpeg_size(b->src, b->n) != (width << 16 | b->h)) {
                     b->n = 0;
                     ok = 0;
                 }
@@ -549,7 +595,7 @@ static void decode_main(State *E) {
                 for (u32 j = i * g; j < i * g + g && j < STRIPS; j++) {
                     if (b->n)
                         E->version[j]++;
-                    if (b->h && E->surface_version[k][j] != E->version[j])
+                    if (b->h && (E->surface_version[k][j] != E->version[j] || E->hd[k] != hd))
                         b->copy = 1;
                     E->surface_version[k][j] = E->version[j];
                 }
@@ -571,6 +617,7 @@ static void decode_main(State *E) {
                 E->late = 2;
             E->decode_ticks += ticks() - t0;
             E->ts[k] = q->ts;
+            E->hd[k] = hd;
             BARRIER;
             E->written++;
             E->connected = 1;
@@ -641,29 +688,13 @@ __attribute__((section(".text.entry"), noreturn)) void entry(u32 *ls) {
         if (S->res >= 0)
             S->drv = d;
     }
-    void *T[SURFACES];
+    void *T[2][SURFACES];
     State *E = 0;
     if (buf) {
         E = (State *)(buf + oe);
         for (u32 i = 0; i < sizeof(State) / 4; i++)
             ((u32 *)E)[i] = 0;
-        for (i32 i = 0; i < SURFACES; i++) {
-            u32 lr[2] = {0, 0};
-            T[i] = create_texture((void *)0x82000000, 1280, 720);
-            if (!T[i]) {
-                x = 3000 + i;
-                break;
-            }
-            lock_rect(T[i], 0, lr, 0, 0);
-            unlock_rect(T[i], 0);
-            if (!lr[1]) {
-                x = 3100 + i;
-                break;
-            }
-            E->pitch = lr[0];
-            E->px[i] = (u8 *)lr[1];
-        }
-        u32 om = 0, oz = 768 * 5120;
+        u32 om = 0, oz = 1088 * 7680;
         nt_allocate(&om, &oz, 0x3000, 4, 0);
         if (!om)
             x = 3200;
@@ -671,6 +702,23 @@ __attribute__((section(".text.entry"), noreturn)) void entry(u32 *ls) {
         nt_allocate(&rm, &rz, 0x3000, 4, 0);
         if (!rm)
             x = 3201;
+        for (i32 i = 0; i < 2 * SURFACES && rm; i++) { // 720p surfaces, then 1080p ones (optional)
+            u32 lr[2] = {0, 0}, hd = i >= SURFACES, k = i % SURFACES;
+            void *t = create_texture((void *)rm, hd ? 1920 : 1280, hd ? 1080 : 720);
+            if (t) {
+                lock_rect(t, 0, lr, 0, 0);
+                unlock_rect(t, 0);
+            }
+            if (!lr[1] || lr[0] > 7680) {
+                if (!hd)
+                    x = 3000 + i;
+                break;
+            }
+            T[hd][k] = t;
+            E->pitch[hd] = lr[0];
+            E->px[hd][k] = (u8 *)lr[1];
+            E->can_hd = i == 2 * SURFACES - 1;
+        }
         E->res = (u8 *)rm;
         E->shadow = (u8 *)om;
         for (u32 i = 0; i < STRIPS; i++)
@@ -734,12 +782,28 @@ __attribute__((section(".text.entry"), noreturn)) void entry(u32 *ls) {
         create_thread(&h, 0x10000, &id, 0, (void *)decode_main, E, 0x20000000u);
         create_thread(&h, 0x10000, &id, 0, (void *)network_main, E, 0x10000000u);
     }
+    // The screen is 1920x1080. 720p frames are enlarged with a sharp filter (Catmull-Rom), better than the plain bilinear one.
+    static const char SHARP[] =
+        "sampler2D s:register(s0);float4 main(float2 t:TEXCOORD0,float4 c:TEXCOORD1):COLOR0{"
+        "float2 z=float2(1280,720),p=t*z,q=floor(p-.5)+.5,f=p-q,"
+        "a=f*(-.5+f*(1-.5*f)),b=1+f*f*(-2.5+1.5*f),d=f*(.5+f*(2-1.5*f)),e=f*f*(-.5+.5*f),"
+        "m=b+d,u=(q+d/m)/z,v=(q-1)/z,w=(q+2)/z;"
+        "float A=m.x*a.y,B=a.x*m.y,C=m.x*m.y,D=e.x*m.y,E=m.x*e.y;"
+        "return float4((tex2D(s,float2(u.x,v.y)).rgb*A+tex2D(s,float2(v.x,u.y)).rgb*B+tex2D(s,u).rgb*C"
+        "+tex2D(s,float2(w.x,u.y)).rgb*D+tex2D(s,float2(u.x,w.y)).rgb*E)/(A+B+C+D+E),1);}";
+    u32 plain = ls[5], sharp = 0, *code = 0, *errors = 0;
+    if (compile_shader(SHARP, sizeof SHARP - 1, "main", "ps_3_0", &code, &errors) >= 0 && code)
+        sharp = create_pixel_shader(call_fn((*(u32 **)code)[3], (u32)code, 0, 0, 0, 0, 0));
+    E->sharp = sharp;
+    if (!sharp)
+        sharp = plain;
     u32 old_texture = ls[1], old_w = ls[7], old_h = ls[8];
     for (;;) {
         if (!E->connected) {
             ls[1] = old_texture;
             ls[7] = old_w;
             ls[8] = old_h;
+            ls[5] = plain;
             draw_screen(ls, 0, s, 0.5f);
             if (buttons() & 0x2000)
                 quit(S);
@@ -762,15 +826,18 @@ __attribute__((section(".text.entry"), noreturn)) void entry(u32 *ls) {
             }
             E->shown++; // one frame per refresh; skip when more than 20 ms late
             u32 lr[2];
-            lock_rect(T[displayed % SURFACES], 0, lr, 0, 0);
-            unlock_rect(T[displayed % SURFACES], 0);
+            void *t = T[E->hd[displayed % SURFACES]][displayed % SURFACES];
+            lock_rect(t, 0, lr, 0, 0);
+            unlock_rect(t, 0);
             BARRIER;
             E->displayed = displayed;
         } else
             E->repeated++;
-        ls[1] = (u32)T[displayed % SURFACES];
-        ls[7] = 1280;
-        ls[8] = 720;
+        u32 hd = E->hd[displayed % SURFACES];
+        ls[1] = (u32)T[hd][displayed % SURFACES];
+        ls[5] = hd ? plain : sharp;
+        ls[7] = hd ? 1920 : 1280;
+        ls[8] = hd ? 1080 : 720;
         draw_screen(ls, 0, " ", 0.0f);
         if (buttons() & 0x2000) {
             E->stop = 1;

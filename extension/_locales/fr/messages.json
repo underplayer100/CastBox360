@@ -52,5 +52,20 @@
   },
   "net_slow": {
     "message": "Réseau : lent. Branche un câble ou rapproche-toi du Wi-Fi."
+  },
+  "picture": {
+    "message": "Image"
+  },
+  "size720": {
+    "message": "720p (plus fluide)"
+  },
+  "size1080": {
+    "message": "1080p (plus net, pour les films)"
+  },
+  "net_too_slow": {
+    "message": "Trop lent pour le 1080p : envoi en 720p."
+  },
+  "old_console": {
+    "message": "Mets à jour CastBox360 sur la console pour le 1080p : envoi en 720p."
   }
 }

@@ -109,6 +109,19 @@ def graft(data, code):
     # no loading bar
     for va in (0x8216fc80, 0x8216fc98, 0x8216fd80, 0x8216fd98, 0x8216fe84, 0x8216fe9c):
         x.put(va, NOP)
+    # draw in 1920x1080 instead of 1280x720. The screen memory of the GPU (10 MB) has no room for a depth buffer: we need none
+    li = lambda reg, value: 14 << 26 | reg << 21 | value
+    for va, reg, old, new in ((0x8216d1f0, 3, 1280, 1920), (0x8216d1f8, 3, 720, 1080), (0x82171a30, 4, 1280, 1920), (0x82171a40, 4, 720, 1080),
+                              (0x8216f9e4, 6, 31, 15)):     # the last one: clear the picture, not the depth
+        x.put(va, li(reg, new), li(reg, old))
+    x.put(0x8216d210, NOP, 0x9061089c)      # EnableAutoDepthStencil stays 0
+    # positions on the screen, and size of the text
+    for va, old, new in ((0x820850bc, 1280, 1920), (0x82084fd4, 720, 1080), (0x8208507c, 654, 981), (0x82085098, .42, .63)):
+        f = lambda v: struct.unpack('>I', struct.pack('>f', v))[0]
+        x.put(va, f(new), f(old))
+    # smooth enlargement (linear filter instead of point)
+    for va in (0x82171c90, 0x82171ca4, 0x82171ccc, 0x82171ce0):
+        x.put(va, li(5, 1), li(5, 0))
     x.b[START - OFFSET:START - OFFSET + len(code)] = code
     x.hashes(write=True)
     assert x.hashes() == x.count and len(x.b) == len(data)

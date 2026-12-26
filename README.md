@@ -85,7 +85,16 @@ Check this once: the console may be set to a lower resolution than your TV can s
 
 The setting is saved. If the console goes back to a low resolution after a restart, turn off **Display Discovery** in the same menu.
 
-The cast itself is always 720p. Every frame is a JPEG picture decoded by our own code. The console also has a hidden H.264 decoder, documented by [HG-ERIK](https://github.com/HG-ERIK/Xbox360-GPU-Video-Decoding), but CastBox360 does not use it yet. The console then scales the picture to your TV.
+## 720p or 1080p
+
+By default the cast is in 720p, which is the smoothest, and the console enlarges it with a sharp filter. For films you can choose 1080p:
+
+- **browser extension**: choose **1080p** under **Picture**.
+- **video files**: `python send_video.py movie.mp4 --1080p`.
+
+1080p has 2.25 times more pixels, so it needs a good network and is made for 24 to 30 fps. If the network is too slow, or if CastBox360 on the console is an older version, the cast falls back to 720p and tells you. The PC screen and the phone are always in 720p.
+
+Every frame is a JPEG picture decoded by our own code. The console also has a hidden H.264 decoder, documented by [HG-ERIK](https://github.com/HG-ERIK/Xbox360-GPU-Video-Decoding), but CastBox360 does not use it yet.
 
 ## Network: it adapts by itself
 
@@ -116,7 +125,7 @@ Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/C
 
 - `xbox/src` is the receiver, in C: a tiny web and WebSocket server, a JPEG decoder running on several cores, and an audio and video clock.
 - `xbox/build.py` compiles it with Zig and grafts it into a copy of [Butterscotch 360](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix), an open source homebrew program, which gives us a window, the network and the controller. The file is downloaded from its own page and checked. No Xbox program is stored in this repository.
-- `android` is the phone app: Java, plus a tiny JPEG encoder in C (NEON on phones). `python android/build.py` builds it with the Android SDK, without Gradle.
+- `android` is the phone app: Java, plus a tiny JPEG encoder in C (NEON on phones). The same encoder, compiled to WebAssembly by `extension/build.py`, is used by the extension. `python android/build.py` builds it with the Android SDK, without Gradle.
 - `pc` has the screen and video senders, `extension` is the browser extension.
 - The messages are described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 

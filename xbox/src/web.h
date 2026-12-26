@@ -4,7 +4,7 @@ typedef struct {
     void *io;
     i32 ws;
     u32 left;
-    u8 m[4];
+    u8 m[4] __attribute__((aligned(4)));
     u32 mi;
 } Stream;
 static i32 READ(void *io, u8 *d, u32 n);
@@ -163,7 +163,12 @@ static i32 stream_read(Stream *f, u8 *d, u32 n) {
         u32 g = n < f->left ? n : f->left;
         if (!READ(f->io, d, g))
             return 0;
-        for (u32 i = 0; i < g; i++)
+        u32 i = 0;
+        for (; i < g && (f->mi & 3); i++)
+            d[i] ^= f->m[f->mi++ & 3];
+        for (u32 k = *(u32 *)f->m; i + 4 <= g; i += 4) // 4 bytes at a time
+            *(u32 *)(d + i) ^= k;
+        for (; i < g; i++)
             d[i] ^= f->m[f->mi++ & 3];
         d += g;
         n -= g;

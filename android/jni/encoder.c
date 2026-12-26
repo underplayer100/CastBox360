@@ -1,5 +1,5 @@
-// encoder.c - small and fast baseline JPEG encoder (4:2:0, standard tables) for 1280-pixel-wide RGBA strips.
-// No library, no libc: the vector types below become NEON on ARM and SSE on x86, so old phones stay cool.
+// encoder.c - small and fast baseline JPEG encoder (4:2:0, standard tables) for RGBA strips, 1280 or 1920 pixels wide.
+// No library, no libc: the vector types below become NEON on ARM, SSE on x86 and SIMD in WebAssembly (used by the extension).
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
@@ -11,7 +11,7 @@ typedef u16 w8 __attribute__((vector_size(16)));
 typedef i32 q8 __attribute__((vector_size(32)));
 typedef u32 r8 __attribute__((vector_size(32)));
 typedef u32 h8 __attribute__((vector_size(32), aligned(4)));
-#define WIDTH 1280
+#define FAST static inline __attribute__((always_inline)) // compiled once per width
 #define API __attribute__((visibility("default")))
 
 void *memset(void *d, int c, __SIZE_TYPE__ n) {
@@ -187,7 +187,7 @@ static void block(Bits *out, const u8 *src, i32 pitch, const Quant *q, const u8 
     if (run)
         put(out, ac[0] >> 8, ac[0] & 255);
 }
-static void colors(const u8 *restrict s, u32 stride, u8 *restrict y, u8 *restrict cb, u8 *restrict cr) {
+FAST void colors(const i32 WIDTH, const u8 *restrict s, u32 stride, u8 *restrict y, u8 *restrict cb, u8 *restrict cr) {
     for (i32 r = 0; r < 16; r++) {
         const u8 *restrict p = s + r * stride;
         u8 *restrict o = y + r * WIDTH;
@@ -205,8 +205,9 @@ static void colors(const u8 *restrict s, u32 stride, u8 *restrict y, u8 *restric
         }
     }
 }
-// One JPEG of 1280 x rows (rows: multiple of 16). Returns its size, or -1 when it does not fit in 'room' bytes.
-API i32 encode(const u8 *src, u32 stride, i32 rows, i32 quality, u8 *out, i32 room) {
+// One JPEG of WIDTH x rows. The source must have a multiple of 16 lines (the extra ones are not shown).
+// Returns its size, or -1 when it does not fit in 'room' bytes.
+FAST i32 encode_any(const i32 WIDTH, const u8 *src, u32 stride, i32 rows, i32 quality, u8 *out, i32 room) {
     Quant q[2];
     u8 order[64], *p = out, *end = out + room;
     if (room < 32768)
@@ -242,9 +243,9 @@ API i32 encode(const u8 *src, u32 stride, i32 rows, i32 quality, u8 *out, i32 ro
         *p++ = sos[i];
     Bits b = {p, 0, 0};
     i32 dy = 0, db = 0, dr = 0;
-    u8 y[16 * WIDTH], cb[8 * WIDTH / 2], cr[8 * WIDTH / 2];
+    u8 y[16 * 1920], cb[8 * 960], cr[8 * 960];
     for (i32 r = 0; r < rows; r += 16) {
-        colors(src + r * stride, stride, y, cb, cr);
+        colors(WIDTH, src + r * stride, stride, y, cb, cr);
         for (i32 x = 0; x < WIDTH / 16; x++) {
             if (end - b.p < 4096) // more than the largest possible 16x16 block
                 return -1;
@@ -267,8 +268,14 @@ API i32 encode(const u8 *src, u32 stride, i32 rows, i32 quality, u8 *out, i32 ro
     *b.p++ = 0xff, *b.p++ = 0xd9;
     return b.p - out;
 }
+API i32 encode(const u8 *src, u32 stride, i32 rows, i32 quality, u8 *out, i32 room) {
+    return encode_any(1280, src, stride, rows, quality, out, room);
+}
+API i32 encode_hd(const u8 *src, u32 stride, i32 rows, i32 quality, u8 *out, i32 room) {
+    return encode_any(1920, src, stride, rows, quality, out, room);
+}
 // Fingerprint of a strip: tells whether anything changed, without keeping a copy of the picture.
-API u64 fingerprint(const u8 *src, u32 stride, i32 rows) {
+FAST u64 fingerprint_any(const i32 WIDTH, const u8 *src, u32 stride, i32 rows) {
     h8 h = {1, 2, 3, 4, 5, 6, 7, 8};
     for (i32 r = 0; r < rows; r++) {
         const h8 *p = (const h8 *)(src + r * stride);
@@ -281,6 +288,8 @@ API u64 fingerprint(const u8 *src, u32 stride, i32 rows) {
         o = (o ^ h[i]) * 0x9e3779b97f4a7c15ull, o ^= o >> 29;
     return o;
 }
+API u64 fingerprint(const u8 *src, u32 stride, i32 rows) { return fingerprint_any(1280, src, stride, rows); }
+API u64 fingerprint_hd(const u8 *src, u32 stride, i32 rows) { return fingerprint_any(1920, src, stride, rows); }
 // First and last columns that are not black: left << 16 | right (left > right when everything is black).
 API i32 bounds(const u8 *src, u32 stride, i32 width, i32 rows) {
     i32 l = width, r = -1;

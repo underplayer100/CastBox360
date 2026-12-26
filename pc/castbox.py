@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import cv2, numpy as np
 
 PORT = 7360
-STRIPS = 12              # a frame is 12 horizontal JPEG strips of 64 lines, decoded in parallel on the console
+STRIPS = 12              # a frame is 12 horizontal JPEG strips (64 lines each in 720p, 96 in 1080p), decoded in parallel on the console
 TICKS = 12176.5          # console clock units per second (time base / 4096)
 WIDTH, HEIGHT = 1280, 720
 _pool = ThreadPoolExecutor(4)
@@ -16,6 +16,14 @@ def probe(ip, timeout=1.0):
             return ip if json.load(r).get('cast') else None
     except Exception:
         return None
+
+
+def supports_1080p(ip):
+    try:
+        with urllib.request.urlopen(f'http://{ip}:{PORT}/', timeout=3) as r:
+            return json.load(r).get('cast', 0) >= 4
+    except Exception:
+        return False
 
 
 def find_xbox():
@@ -92,14 +100,15 @@ def network_test(link):
     return net
 
 
-def frame_budget(net, fps):
-    return int(min(170000, max(40000, .9 * net['speed'] / fps)))
+def frame_budget(net, fps, most=170000):
+    return int(min(most, max(40000, .9 * net['speed'] / fps)))
 
 
 class Encoder:
     """Only sends the strips that changed. Lowers quality under load, then refines strips once they stop moving."""
 
-    def __init__(self, quality=95, target=170000):
+    def __init__(self, quality=95, target=170000, size=(WIDTH, HEIGHT)):
+        self.size, self.lines = size, 96 if size[1] > 720 else 64
         self.top = self.quality = quality
         self.target = target         # bytes per frame
         self.prev, self.sent_q, self.calm = [None] * STRIPS, [0] * STRIPS, [0] * STRIPS
@@ -107,7 +116,7 @@ class Encoder:
         self.count = 0
 
     def _strip(self, frame, i):
-        z = frame[i * 64:min(HEIGHT, i * 64 + 64)]
+        z = frame[i * self.lines:(i + 1) * self.lines]
         if not len(z):
             return b''
         q = self.quality
@@ -131,7 +140,7 @@ class Encoder:
             self.quality = min(self.top, self.quality + 1)
         self.count += 1
         self.late = False
-        head = struct.pack(f'>4s{3 + STRIPS}I', b'CAS2', WIDTH, HEIGHT, int(timestamp * TICKS) & 0xffffffff, *map(len, strips))
+        head = struct.pack(f'>4s{3 + STRIPS}I', b'CAS2', *self.size, int(timestamp * TICKS) & 0xffffffff, *map(len, strips))
         return head + b''.join(strips)
 
 

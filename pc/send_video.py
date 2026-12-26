@@ -3,25 +3,29 @@ The PC converts in the background and displays nothing.
 
   python send_video.py movie.mp4
   python send_video.py https://example.com/video.mp4
+  python send_video.py movie.mp4 --1080p      sharper, for films (24 to 30 fps)
 """
 import argparse, struct, threading, time
 import av, numpy as np
-from castbox import Encoder, Lanes, WIDTH, HEIGHT, audio_message, find_xbox, frame_budget, network_test
+from castbox import Encoder, Lanes, WIDTH, HEIGHT, audio_message, find_xbox, frame_budget, network_test, supports_1080p
 
 
-def fit(frame):
-    k = min(WIDTH / frame.width, HEIGHT / frame.height)
+def fit(frame, size):
+    width, height = size
+    k = min(width / frame.width, height / frame.height)
     w, h = round(frame.width * k / 2) * 2, round(frame.height * k / 2) * 2
     im = frame.reformat(w, h, 'bgr24').to_ndarray()
-    if (w, h) == (WIDTH, HEIGHT):
+    if (w, h) == size:
         return im
-    out = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
-    y, x = (HEIGHT - h) // 2, (WIDTH - w) // 2
+    out = np.zeros((height, width, 3), np.uint8)
+    y, x = (height - h) // 2, (width - w) // 2
     out[y:y + h, x:x + w] = im
     return out
 
 
-def play(source, ip, lead=3000):
+def play(source, ip, lead=3000, hd=False):
+    if hd and not supports_1080p(ip):
+        hd = print("the CastBox360 on your console is too old for 1080p, using 720p: install it again to update it")
     media = av.open(source)
     v = media.streams.video[0]
     v.codec_context.thread_type = 'AUTO'
@@ -31,8 +35,12 @@ def play(source, ip, lead=3000):
     link, state = Lanes(ip), dict(late=0, closed=False)
     net = network_test(link)
     link.send(b'FILM' + struct.pack('>I', lead))
-    half = fps > 45 and net['fps'] < 60         # drop to half the frames on a limited network
-    enc = Encoder(92, min(int(2.4e6 / max(fps, 24)), frame_budget(net, fps / 2 if half else fps)))
+    if hd and net['speed'] < 2.8e6:
+        hd = print('this network is too slow for 1080p, using 720p')
+    size = (1920, 1080) if hd else (WIDTH, HEIGHT)
+    half = fps > 45 and (hd or net['fps'] < 60)     # drop to half the frames in 1080p or on a limited network
+    rate = fps / 2 if half else fps
+    enc = Encoder(92, min(int((6e6 if hd else 2.4e6) / max(rate, 24)), frame_budget(net, rate, 380000 if hd else 170000)), size)
 
     def replies():
         link.socks[0].settimeout(None)
@@ -69,7 +77,7 @@ def play(source, ip, lead=3000):
                 index += 1
                 if half and index % 2:
                     continue
-                link.send(enc.packet(fit(f), max(0, t)))
+                link.send(enc.packet(fit(f, size), max(0, t)))
                 pos, started = t, started or time.time()
             else:
                 for g in resampler.resample(f):
@@ -97,7 +105,8 @@ def play(source, ip, lead=3000):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description='Play a video file or a direct link on a homebrew Xbox 360.')
     p.add_argument('source', nargs='?')
+    p.add_argument('--1080p', dest='hd', action='store_true', help='send 1080p instead of 720p: sharper, for films')
     p.add_argument('--ip', help='console address (found automatically by default)')
     args = p.parse_args()
     source = args.source or input('Drop a video here, or paste a direct link (mp4, webm...): ').strip('" ')
-    play(source, args.ip or find_xbox())
+    play(source, args.ip or find_xbox(), hd=args.hd)

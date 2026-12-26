@@ -52,5 +52,20 @@
   },
   "net_slow": {
     "message": "Network: slow. Use a cable or move closer to the Wi-Fi."
+  },
+  "picture": {
+    "message": "Picture"
+  },
+  "size720": {
+    "message": "720p (smoother)"
+  },
+  "size1080": {
+    "message": "1080p (sharper, for films)"
+  },
+  "net_too_slow": {
+    "message": "Too slow for 1080p, using 720p."
+  },
+  "old_console": {
+    "message": "Update CastBox360 on the console for 1080p: using 720p."
   }
 }
