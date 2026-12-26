@@ -100,3 +100,7 @@ When a cast starts, a short test measures your network and chooses the frame rat
 - [Butterscotch 360 Refresh Hotfix](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix) by David2dev-svg, and the projects it comes from ([flaf1x](https://github.com/flaf1x/Butterscotch360-Refresh), [ceilingtilefan](https://github.com/ceilingtilefan/Butterscotch-360), [ButterscotchRunner](https://github.com/ButterscotchRunner/Butterscotch))
 - the inverse DCT comes from [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain)
 - written with the help of Claude Code
+
+## License
+
+The code in this repository is under the [MIT license](LICENSE). The Butterscotch 360 program that `build.py` downloads is not part of it and keeps its own license (MPL-2.0).
