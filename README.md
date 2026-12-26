@@ -14,6 +14,10 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 > Unofficial hobby project, not affiliated with Microsoft. It needs an Xbox 360 that can already run homebrew
 > (for example with BadUpdate, RGH or JTAG). It does not modify the console: it is a normal program that you can delete.
 
+**In short:** run `Install.bat` on the PC, start CastBox360 on the Xbox, then click the browser extension. That's it.
+
+[What you need](#what-you-need) · [Install](#install) · [Use it](#use-it) · [1080p](#set-your-console-to-1080p) · [Problems](#problems) · [What's next](#whats-next)
+
 ## What you need
 
 - an Xbox 360 that runs homebrew, with a launcher such as Aurora
@@ -23,7 +27,7 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 ## Install
 
 1. **Download**: click the green **Code** button above, then **Download ZIP**, and extract it.
-2. **Double-click `Install.bat`.** It prepares everything. If the USB drive of your Xbox is plugged into the PC, type its letter and the program is copied for you.
+2. **Double-click `Install.bat`** and wait about 2 minutes. It prepares everything. If Windows shows a blue warning, it is because the file comes from the internet: click **More info**, then **Run anyway**. If the USB drive of your Xbox is plugged into the PC, type its letter and the program is copied for you.
    Otherwise, copy the folder `xbox\CastBox360` into the `Apps` folder of your Xbox drive, by USB or FTP.
 3. **Start Aurora**: CastBox360 is in your list, with your games.
 
@@ -56,7 +60,7 @@ While you cast, the PC is silent and the sound comes out of the TV, so there is 
 
 ## Set your console to 1080p
 
-Many consoles are still in 480p or 720p without anyone noticing. This makes everything sharper, not only the cast.
+Check this once: the console may be set to a lower resolution than your TV can show. A higher one makes everything sharper, not only the cast.
 
 1. Connect the console with an **HDMI** cable.
 2. Go to the official Xbox dashboard. The easiest way is to do this right after turning the console on, before starting your homebrew.
@@ -87,6 +91,12 @@ When a cast starts, a short test measures your network and chooses the frame rat
 - **Movies on the PC are too heavy at 60 fps**: the tool switches to a steady 30 fps by itself.
 - **The PC stays silent after a crash**: click the speaker icon in Windows to turn the sound back on.
 - Anyone on your local network can send a picture to the console while **CastBox360** is open. Close it when you are done.
+
+## What's next
+
+- **Casting from a phone** is the next big step. For now you need a Windows PC.
+
+Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/CastBox360/issues) and say which console, launcher and browser you use.
 
 ## How it works
 
