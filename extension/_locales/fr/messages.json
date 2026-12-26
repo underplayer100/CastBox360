@@ -1,0 +1,56 @@
+{
+  "description": {
+    "message": "Trouve ta Xbox 360 sur le réseau et lui envoie l'onglet, ou juste la vidéo, avec le son."
+  },
+  "searchAgain": {
+    "message": "Chercher à nouveau"
+  },
+  "send": {
+    "message": "Envoyer"
+  },
+  "videoOnly": {
+    "message": "Juste la vidéo"
+  },
+  "wholeTab": {
+    "message": "Tout l'onglet"
+  },
+  "stop": {
+    "message": "Arrêter la diffusion"
+  },
+  "castTo": {
+    "message": "Diffuser vers $1"
+  },
+  "searching": {
+    "message": "Recherche de la Xbox…"
+  },
+  "notFound": {
+    "message": "Aucune Xbox trouvée. Ouvre CastBox360 sur la console, puis relance la recherche."
+  },
+  "noVideo": {
+    "message": "Pas de vidéo dans cette page. Lance la vidéo, ou choisis « Tout l'onglet »."
+  },
+  "testing": {
+    "message": "Test de ton réseau…"
+  },
+  "casting": {
+    "message": "Diffusion en cours. Tu peux fermer cette fenêtre."
+  },
+  "stopped": {
+    "message": "Diffusion arrêtée."
+  },
+  "failed": {
+    "message": "Impossible : $1"
+  },
+  "refused": {
+    "message": "La console refuse la connexion"
+  },
+  "net_excellent": {
+    "message": "Réseau : excellent"
+  },
+  "net_good": {
+    "message": "Réseau : bon"
+  },
+  "net_slow": {
+    "message": "Réseau : lent. Branche un câble ou rapproche-toi du Wi-Fi."
+  }
+}

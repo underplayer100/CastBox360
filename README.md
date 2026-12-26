@@ -1,0 +1,102 @@
+# CastBox360
+
+**Cast your PC screen, a browser tab or a video file to a homebrew Xbox 360, with sound.**
+
+Like a Chromecast, but the receiver is your old Xbox 360.
+
+- 720p picture, up to 60 fps (the console scales it to 1080p if your TV supports it)
+- sound in sync, played on the TV only
+- the console is found automatically, and a one-second network test picks the best settings for you
+- browser extension for Opera GX, Chrome and Edge: send the whole tab, or **just the video**
+- video files are buffered ahead on the console, so small Wi-Fi drops do not show
+- everything stays on your local network: no account, no server, no internet needed on the console
+
+> Unofficial hobby project, not affiliated with Microsoft. It needs an Xbox 360 that can already run homebrew
+> (for example with BadUpdate, RGH or JTAG). It does not modify the console: it is a normal program that you can delete.
+
+## What you need
+
+- an Xbox 360 that runs homebrew, with a launcher such as Aurora
+- a Windows PC with [Python 3.10 or newer](https://www.python.org/downloads/) (tick **Add python.exe to PATH** during the install)
+- the PC and the console on the same network (a cable is best, Wi-Fi works)
+
+## Install
+
+### 1. On the PC
+
+1. Click the green **Code** button above, then **Download ZIP**, and extract it.
+2. Double-click **`Install.bat`**. It installs what is needed and builds the Xbox program in the folder `xbox\Cast`.
+
+### 2. On the Xbox
+
+1. Copy the whole folder `xbox\Cast` to your console: with a USB drive, or by FTP. For example next to your other homebrew, in `Homebrew\Cast`.
+2. In Aurora, make sure this folder is in your scan paths, then start **Cast**.
+3. The TV shows *Waiting for your PC...*
+
+### 3. The browser extension (optional)
+
+1. Open `opera://extensions` (or `chrome://extensions`, `edge://extensions`).
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and choose the folder `extension`.
+
+## Use it
+
+Always start **Cast** on the Xbox first.
+
+| I want to send... | Do this |
+| --- | --- |
+| a video from a web page | click the extension, choose **Just the video**, then click your console |
+| a whole tab | click the extension, choose **The whole tab**, then click your console |
+| my whole screen | double-click `pc\Cast my screen.bat` |
+| a video file | drop it on `pc\Send a video.bat` |
+
+Press **B** on the controller to stop. Press **B** again to leave the program.
+
+While you cast, the PC is silent and the sound comes out of the TV, so there is no echo. It comes back when you stop.
+
+## Set your console to 1080p
+
+Many consoles are still in 480p or 720p without anyone noticing. This makes everything sharper, not only the cast.
+
+1. Connect the console with an **HDMI** cable.
+2. Go to the official Xbox dashboard. The easiest way is to do this right after turning the console on, before starting your homebrew.
+3. Open **Settings**, then **System**, then **Console Settings**, then **Display**.
+4. Choose **HDTV Settings**, then **1080p**. If the picture disappears, wait a few seconds without touching anything: the console goes back to the old setting.
+5. Still in **Display**, open **Screen Format** and choose **Widescreen**.
+6. Start **Cast**: the first line at the top must say `Output 1920x1080p 16/9`.
+
+The setting is saved. If the console goes back to a low resolution after a restart, turn off **Display Discovery** in the same menu.
+
+The cast itself is always 720p. The Xbox 360 has no H.264 decoder that homebrew can use, so every frame is decoded by our own code. The console then scales the picture to your TV.
+
+## Network: it adapts by itself
+
+When a cast starts, a short test measures your network and chooses the frame rate, the quality and the buffer. Then the quality keeps following the network. You have nothing to set.
+
+| Result | Speed on the PC tools | What to do |
+| --- | --- | --- |
+| excellent | above 5 MB/s | nothing |
+| good | 2.5 to 5 MB/s | nothing |
+| limited | 1.2 to 2.5 MB/s | works, with a softer picture when everything moves |
+| slow | below 1.2 MB/s | use a cable for the console or the PC, or move closer to the Wi-Fi |
+
+## Problems
+
+- **No Xbox found**: is **Cast** open on the console? Are both on the same network? You can also give the address by hand: `python cast_screen.py --ip 192.168.1.50`.
+- **Black picture, sound OK**: paid services (Netflix, Disney+...) protect their videos, and the browser refuses to capture them. This project does not work around that.
+- **Movies on the PC are too heavy at 60 fps**: the tool switches to a steady 30 fps by itself.
+- **The PC stays silent after a crash**: click the speaker icon in Windows to turn the sound back on.
+- Anyone on your local network can send a picture to the console while **Cast** is open. Close it when you are done.
+
+## How it works
+
+- `xbox/src` is the receiver, in C: a tiny web and WebSocket server, a JPEG decoder running on several cores, and an audio and video clock.
+- `xbox/build.py` compiles it with Zig and grafts it into a copy of [Butterscotch 360](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix), an open source homebrew program, which gives us a window, the network and the controller. The file is downloaded from its own page and checked. No Xbox program is stored in this repository.
+- `pc` has the screen and video senders, `extension` is the browser extension.
+- The messages are described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Credits
+
+- [Butterscotch 360 Refresh Hotfix](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix) by David2dev-svg, and the projects it comes from ([flaf1x](https://github.com/flaf1x/Butterscotch360-Refresh), [ceilingtilefan](https://github.com/ceilingtilefan/Butterscotch-360), [ButterscotchRunner](https://github.com/ButterscotchRunner/Butterscotch))
+- the inverse DCT comes from [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain)
+- written with the help of Claude Code

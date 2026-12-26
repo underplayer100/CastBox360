@@ -1,0 +1,56 @@
+{
+  "description": {
+    "message": "Finds your homebrew Xbox 360 on the network and sends it a tab, or just the video, with sound."
+  },
+  "searchAgain": {
+    "message": "Search again"
+  },
+  "send": {
+    "message": "Send"
+  },
+  "videoOnly": {
+    "message": "Just the video"
+  },
+  "wholeTab": {
+    "message": "The whole tab"
+  },
+  "stop": {
+    "message": "Stop casting"
+  },
+  "castTo": {
+    "message": "Cast to $1"
+  },
+  "searching": {
+    "message": "Looking for your Xbox…"
+  },
+  "notFound": {
+    "message": "No Xbox found. Open CastBox360 on the console, then search again."
+  },
+  "noVideo": {
+    "message": "No video on this page. Start the video first, or choose “The whole tab”."
+  },
+  "testing": {
+    "message": "Testing your network…"
+  },
+  "casting": {
+    "message": "Casting. You can close this window."
+  },
+  "stopped": {
+    "message": "Stopped."
+  },
+  "failed": {
+    "message": "Could not cast: $1"
+  },
+  "refused": {
+    "message": "The console refused the connection"
+  },
+  "net_excellent": {
+    "message": "Network: excellent"
+  },
+  "net_good": {
+    "message": "Network: good"
+  },
+  "net_slow": {
+    "message": "Network: slow. Use a cable or move closer to the Wi-Fi."
+  }
+}

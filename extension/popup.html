@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<meta charset="utf-8">
+<style>
+  body { width: 270px; margin: 0; padding: 14px; font: 14px system-ui; background: #14122a; color: #eee }
+  h1 { font-size: 16px; margin: 0 0 10px }
+  button, select { width: 100%; padding: 9px; margin: 5px 0; border: 0; border-radius: 8px; font: inherit; background: #2c2856; color: #fff; cursor: pointer }
+  button.go { background: #107c10 }
+  button:disabled { opacity: .5 }
+  label { display: block; margin-top: 8px; color: #aab }
+  #status { margin-top: 8px; color: #fb3; min-height: 18px }
+</style>
+<h1>CastBox360</h1>
+<div id="list"></div>
+<button id="search" data-i18n="searchAgain"></button>
+<label><span data-i18n="send"></span>
+  <select id="mode"><option value="video" data-i18n="videoOnly"></option><option value="tab" data-i18n="wholeTab"></option></select>
+</label>
+<button id="stop" data-i18n="stop" hidden></button>
+<div id="status"></div>
+<script src="common.js"></script>
+<script src="popup.js"></script>
+</html>
