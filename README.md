@@ -22,26 +22,26 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 
 ## Install
 
-### 1. On the PC
+1. **Download**: click the green **Code** button above, then **Download ZIP**, and extract it.
+2. **Double-click `Install.bat`.** It prepares everything. If the USB drive of your Xbox is plugged into the PC, type its letter and the program is copied for you.
+   Otherwise, copy the folder `xbox\CastBox360` into the `Apps` folder of your Xbox drive, by USB or FTP.
+3. **Start Aurora**: CastBox360 is in your list, with your games.
 
-1. Click the green **Code** button above, then **Download ZIP**, and extract it.
-2. Double-click **`Install.bat`**. It installs what is needed and builds the Xbox program in the folder `xbox\Cast`.
+<details>
+<summary>CastBox360 is not in the Aurora list?</summary>
 
-### 2. On the Xbox
+Aurora only looks in the folders you gave it. In Aurora, open the settings, go to the content paths, add the `Apps` folder with a scan depth of 2, then scan again.
+You can also start `Apps\CastBox360\default.xex` from the Aurora file manager.
+</details>
 
-1. Copy the whole folder `xbox\Cast` to your console: with a USB drive, or by FTP. For example next to your other homebrew, in `Homebrew\Cast`.
-2. In Aurora, make sure this folder is in your scan paths, then start **Cast**.
-3. The TV shows *Waiting for your PC...*
+### Browser extension (optional)
 
-### 3. The browser extension (optional)
-
-1. Open `opera://extensions` (or `chrome://extensions`, `edge://extensions`).
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and choose the folder `extension`.
+1. Open `opera://extensions` (or `chrome://extensions`, `edge://extensions`) and turn on **Developer mode**.
+2. Click **Load unpacked** and choose the folder `extension`.
 
 ## Use it
 
-Always start **Cast** on the Xbox first.
+Always start **CastBox360** on the Xbox first. The TV shows *Waiting for your PC...*
 
 | I want to send... | Do this |
 | --- | --- |
@@ -63,7 +63,7 @@ Many consoles are still in 480p or 720p without anyone noticing. This makes ever
 3. Open **Settings**, then **System**, then **Console Settings**, then **Display**.
 4. Choose **HDTV Settings**, then **1080p**. If the picture disappears, wait a few seconds without touching anything: the console goes back to the old setting.
 5. Still in **Display**, open **Screen Format** and choose **Widescreen**.
-6. Start **Cast**: the first line at the top must say `Output 1920x1080p 16/9`.
+6. Start **CastBox360**: the first line at the top must say `Output 1920x1080p 16/9`.
 
 The setting is saved. If the console goes back to a low resolution after a restart, turn off **Display Discovery** in the same menu.
 
@@ -82,11 +82,11 @@ When a cast starts, a short test measures your network and chooses the frame rat
 
 ## Problems
 
-- **No Xbox found**: is **Cast** open on the console? Are both on the same network? You can also give the address by hand: `python cast_screen.py --ip 192.168.1.50`.
+- **No Xbox found**: is **CastBox360** open on the console? Are both on the same network? You can also give the address by hand: `python cast_screen.py --ip 192.168.1.50`.
 - **Black picture, sound OK**: paid services (Netflix, Disney+...) protect their videos, and the browser refuses to capture them. This project does not work around that.
 - **Movies on the PC are too heavy at 60 fps**: the tool switches to a steady 30 fps by itself.
 - **The PC stays silent after a crash**: click the speaker icon in Windows to turn the sound back on.
-- Anyone on your local network can send a picture to the console while **Cast** is open. Close it when you are done.
+- Anyone on your local network can send a picture to the console while **CastBox360** is open. Close it when you are done.
 
 ## How it works
 

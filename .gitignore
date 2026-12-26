@@ -3,4 +3,4 @@ __pycache__/
 *.elf
 *.xex
 xbox/base/
-xbox/Cast/
+xbox/CastBox360/

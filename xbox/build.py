@@ -1,12 +1,13 @@
 """build.py - builds the CastBox360 receiver for the Xbox 360.
 
 It compiles src/cast.c and grafts it into a copy of Butterscotch 360 (an open source homebrew runner, MPL-2.0),
-which is downloaded from its own GitHub release and checked. The result goes to xbox/Cast/, ready to copy.
+which is downloaded from its own GitHub release and checked. The result goes to xbox/CastBox360/, ready to copy.
 
   python -m pip install ziglang pillow
-  python build.py
+  python build.py             build only
+  python build.py --copy      build, then offer to copy it to a USB drive
 """
-import hashlib, pathlib, struct, subprocess, sys, urllib.request
+import ctypes, hashlib, os, pathlib, shutil, struct, subprocess, sys, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 URL = 'https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix/releases/download/v0.3.3-hotfix/default.xex'
@@ -129,11 +130,27 @@ def splash(path):
     im.save(path)
 
 
+def copy_to_drive(folder):
+    """Copies the program to Apps on a USB drive. Only adds files, never deletes or formats anything."""
+    drives = [f'{c}:' for c in 'DEFGHIJKLMNOPQRSTUVWXYZ' if os.path.exists(f'{c}:/')]
+    usb = [d for d in drives if ctypes.windll.kernel32.GetDriveTypeW(d + '\\') == 2 or os.path.isdir(d + '/Aurora')]
+    print('\nUSB drives found:', ', '.join(usb) or 'none')
+    letter = input('Letter of your Xbox drive (or just Enter to copy the folder yourself): ').strip(' :\\').upper()
+    if letter and f'{letter}:' in usb:
+        target = pathlib.Path(f'{letter}:/Apps/{folder.name}')
+        shutil.copytree(folder, target, dirs_exist_ok=True)
+        print(f'copied to {target}: plug the drive back into the Xbox and start Aurora')
+    else:
+        print(f'copy this folder to the Apps folder of your Xbox drive:\n  {folder}')
+
+
 if __name__ == '__main__':
     code = compile_receiver()
-    out = HERE / 'Cast'
+    out = HERE / 'CastBox360'         # Aurora shows the name of the folder
     out.mkdir(exist_ok=True)
     (out / 'default.xex').write_bytes(graft(base_xex(), code))
     (out / 'data.win').write_bytes(b'FORM\0\0\0\0')   # the base program wants a (here empty) game file
     splash(out / 'splash.png')
-    print(f'done: copy the folder {out} to the Homebrew folder of your console')
+    print('done:', out)
+    if '--copy' in sys.argv:
+        copy_to_drive(out)
