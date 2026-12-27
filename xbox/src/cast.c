@@ -1,12 +1,6 @@
 // cast.c - CastBox360 receiver, grafted into a base Xbox 360 executable by build.py.
 // No global variables: the code lives in a read-only section, all state is allocated at startup.
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef unsigned long long u64;
-typedef int i32;
-#define TAG(a, b, c, d) ((u32)(a) << 24 | (b) << 16 | (c) << 8 | (d))
-#define PORT 7360
+#include "common.h"
 #define STRIPS 12
 #define WORKERS 5
 #define LANES 8          // most parallel connections
@@ -54,45 +48,10 @@ __asm__(".text\ncompile_shader:\n mflr 0\n stw 0,4(1)\n stwu 1,-0x90(1)\n mr 10,
         "lwz 0,4(1)\n mtlr 0\n blr\n");
 u32 create_pixel_shader(u32 code);
 TH(create_pixel_shader, 0x821e7690);
-// Indirect call: r3 = function, arguments shifted by one register.
-u32 call_fn(u32 fn, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f);
-__asm__(".text\ncall_fn:\n mflr 0\n stw 0,4(1)\n stwu 1,-0x90(1)\n mtctr 3\n mr 3,4\n mr 4,5\n mr 5,6\n mr 6,7\n mr 7,8\n mr "
-        "8,9\n bctrl\n addi 1,1,0x90\n lwz 0,4(1)\n mtlr 0\n blr\n");
 #include "jpeg.h"
-static char *put_str(char *p, const char *s) {
-    while (*s)
-        *p++ = *s++;
-    *p = 0;
-    return p;
-}
-static char *put_num(char *p, u32 n) {
-    char t[12];
-    i32 i = 0;
-    do {
-        t[i++] = '0' + n % 10;
-        n /= 10;
-    } while (n);
-    while (i)
-        *p++ = t[--i];
-    *p = 0;
-    return p;
-}
 #include "web.h"
 i32 create_thread(u32 *h, u32 stack, u32 *id, void *xapi, void *fn, void *ctx, u32 fl);
 TH(create_thread, 0x821a9a90);
-static u32 le32(u32 a) { return __builtin_bswap32(*(volatile u32 *)a); }
-static u32 kernel_export(u32 ord) {
-    u32 B = 0x80040000, pe = B + le32(B + 0x3c), ed = B + le32(pe + 0x78);
-    return B + le32(B + le32(ed + 0x1c) + 4 * (ord - le32(ed + 0x10)));
-}
-static char *put_hex(char *p, u32 n) {
-    for (i32 i = 28; i >= 0; i -= 4) {
-        u32 q = n >> i & 15;
-        *p++ = q < 10 ? '0' + q : 'a' + q - 10;
-    }
-    *p = 0;
-    return p;
-}
 static void sleep_ms(i32 ms) {
     long long t = -(long long)ms * 10000;
     ke_delay(1, 0, &t);
@@ -251,8 +210,6 @@ static void quit(Audio *S) {
     }
     launch_title(0, 0);
 }
-enum { XSTART, WSTART, SOCK, CLOSE, IOCTL, SETOPT, BIND, LISTEN, ACCEPT, RECV, SEND, WERR, SHUT, IMPORTS };
-static const u8 ORDINALS[IMPORTS] = {51, 1, 3, 4, 6, 7, 11, 13, 14, 18, 22, 27, 5};
 static i32 recv_all(u32 fn, u32 c, u8 *d, u32 n) {
     while (n) {
         i32 g = call_fn(fn, 1, c, (u32)d, n, 0, 0);
@@ -300,8 +257,8 @@ static i32 answer_http(State *E, u32 *io, u32 first) {
     Audio *S = E->S;
     char req[2000], rep[900], inf[600];
     *(u32 *)req = first;
-    char *z = put_str(inf, "{\"cast\":"); // 4 or more: 1080p, 5: messages can be cut in pieces
-    z = put_num(z, E->can_hd ? 5 : 3);
+    char *z = put_str(inf, "{\"mode\":\"jpeg\",\"cast\":"); // 4 or more: 1080p, 5: messages can be cut in pieces, 6: H.264
+    z = put_num(z, E->can_hd ? 6 : 3);
     z = put_str(z, ",\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\",\"output\":\"");
     z = put_num(z, E->out_w);
     z = put_str(z, "x");
@@ -364,7 +321,7 @@ static void network_main(State *E) {
             continue;
         }
         if (e[0] == TAG('C', 'A', 'S', '2') || e[0] == TAG('C', 'A', 'S', '4') || e[0] == TAG('S', 'O', 'N', 'S') || e[0] == TAG('D', 'E', 'L', 'A') || e[0] == TAG('F', 'I', 'L', 'M') ||
-            e[0] == TAG('V', 'O', 'I', 'E') || e[0] == TAG('T', 'E', 'S', 'T'))
+            e[0] == TAG('V', 'O', 'I', 'E') || e[0] == TAG('T', 'E', 'S', 'T') || e[0] == TAG('H', '2', '6', '4'))
             have_tag = 4;
         else {
             i32 k2 = answer_http(E, io, e[0]);
@@ -396,6 +353,17 @@ static void network_main(State *E) {
             if (!have_tag && !stream_read(&fx, (u8 *)e, 4))
                 break;
             have_tag = 0;
+            if (e[0] == TAG('H', '2', '6', '4')) { // the other program of this folder takes over (src/h264.c)
+                call_fn(F[SHUT], 1, c, 2, 0, 0, 0);
+                call_fn(F[CLOSE], 1, c, 0, 0, 0, 0);
+                call_fn(F[CLOSE], 1, listener, 0, 0, 0, 0);
+                if (S->drv) {
+                    u32 drv = S->drv;
+                    S->drv = 0;
+                    audio_close(drv);
+                }
+                launch_title((u32) "game:\\h264.xex", 0);
+            }
             if (e[0] == TAG('T', 'E', 'S', 'T')) { // speed test: read and drop m bytes, then answer
                 u32 m, ok2 = 1;
                 if (!stream_read(&fx, (u8 *)&m, 4) || m > 0x400000)

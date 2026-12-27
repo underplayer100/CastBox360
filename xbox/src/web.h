@@ -127,55 +127,65 @@ static i32 handshake(void *io, char *r, char *o, const char *info) {
     put_str(p, info);
     return 0;
 }
+// Reads the header of the next WebSocket message that carries data. Returns 0 at the end.
+static i32 next_message(Stream *f) {
+    while (!f->left) {
+        u8 e[8];
+        if (!READ(f->io, e, 2))
+            return 0;
+        u32 op = e[0] & 15, l = e[1] & 127, mq = e[1] >> 7;
+        if (l == 126) {
+            if (!READ(f->io, e, 2))
+                return 0;
+            l = e[0] << 8 | e[1];
+        } else if (l == 127) {
+            if (!READ(f->io, e, 8) || e[0] | e[1] | e[2] | e[3])
+                return 0;
+            l = (u32)e[4] << 24 | e[5] << 16 | e[6] << 8 | e[7];
+        }
+        for (i32 i = 0; i < 4; i++)
+            f->m[i] = 0;
+        if (mq && !READ(f->io, f->m, 4))
+            return 0;
+        f->mi = 0;
+        if (op == 8)
+            return 0;
+        if (op > 2) {
+            u8 z;
+            while (l--)
+                if (!READ(f->io, &z, 1))
+                    return 0;
+            continue;
+        }
+        f->left = l;
+    }
+    return 1;
+}
+// Decodes g bytes just read from the current message.
+static void unmask(Stream *f, u8 *d, u32 g) {
+    u32 i = 0;
+    for (; i < g && (f->mi & 3); i++)
+        d[i] ^= f->m[f->mi++ & 3];
+    for (u32 k = *(u32 *)f->m; i + 4 <= g; i += 4) // 4 bytes at a time
+        *(u32 *)(d + i) ^= k;
+    for (; i < g; i++)
+        d[i] ^= f->m[f->mi++ & 3];
+    f->left -= g;
+}
 // Reads n bytes. WebSocket messages arrive in turn on the parallel connections: at the end of each one, *pf moves to the next.
 static i32 stream_read(Stream **pf, u8 *d, u32 n) {
     Stream *f = *pf;
     if (!f->ws)
         return READ(f->io, d, n);
     while (n) {
-        while (!f->left) {
-            u8 e[8];
-            if (!READ(f->io, e, 2))
-                return 0;
-            u32 op = e[0] & 15, l = e[1] & 127, mq = e[1] >> 7;
-            if (l == 126) {
-                if (!READ(f->io, e, 2))
-                    return 0;
-                l = e[0] << 8 | e[1];
-            } else if (l == 127) {
-                if (!READ(f->io, e, 8) || e[0] | e[1] | e[2] | e[3])
-                    return 0;
-                l = (u32)e[4] << 24 | e[5] << 16 | e[6] << 8 | e[7];
-            }
-            for (i32 i = 0; i < 4; i++)
-                f->m[i] = 0;
-            if (mq && !READ(f->io, f->m, 4))
-                return 0;
-            f->mi = 0;
-            if (op == 8)
-                return 0;
-            if (op > 2) {
-                u8 z;
-                while (l--)
-                    if (!READ(f->io, &z, 1))
-                        return 0;
-                continue;
-            }
-            f->left = l;
-        }
+        if (!next_message(f))
+            return 0;
         u32 g = n < f->left ? n : f->left;
         if (!READ(f->io, d, g))
             return 0;
-        u32 i = 0;
-        for (; i < g && (f->mi & 3); i++)
-            d[i] ^= f->m[f->mi++ & 3];
-        for (u32 k = *(u32 *)f->m; i + 4 <= g; i += 4) // 4 bytes at a time
-            *(u32 *)(d + i) ^= k;
-        for (; i < g; i++)
-            d[i] ^= f->m[f->mi++ & 3];
+        unmask(f, d, g);
         d += g;
         n -= g;
-        f->left -= g;
         if (!f->left)
             *pf = f = f->next;
     }

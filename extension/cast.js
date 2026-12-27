@@ -7,17 +7,23 @@ chrome.runtime.onMessage.addListener((m, _, reply) => {
   return true;
 });
 
-async function run({ streamId, ip, shape, view: v, size }) {
+async function run({ streamId, ip, shape, view: v, size, codec }) {
   view = v;
-  const info = await probeXbox(ip, 3000), hd = size === '1080' && !!info && info.cast >= 4;
+  let info = null;
+  for (let i = 0; i < 6 && !(info = await probeXbox(ip, 3000)); i++) await wait(1000); // it may be coming back from another cast
+  // automatic: H.264 for a video (lighter and finer), JPEG for a whole tab (it arrives sooner)
+  const canH264 = !!info && info.cast >= 6 && typeof VideoEncoder === 'function', h264 = canH264 && (codec === 'h264' || (codec === 'auto' && !!shape));
+  if (info && info.mode === 'h264' && !h264) info = await consoleMode(ip, 'jpeg');
+  const hd = size === '1080' && !!info && info.cast >= 4;
   const width = Math.min(hd ? 2560 : 1920, Math.round((hd ? 1920 : 1280) * Math.max(1, (v || 16 / 9) / (shape || v || 16 / 9)) / 2) * 2);
   const source = { chromeMediaSource: 'tab', chromeMediaSourceId: streamId };
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: source }, video: { mandatory: { ...source, maxWidth: width, maxHeight: Math.round(width * 9 / 32) * 2, maxFrameRate: 30 } } });
   const track = stream.getVideoTracks()[0], end = () => { stream.getTracks().forEach(t => t.stop()); setTimeout(() => window.close(), 300); };
-  const x = new XboxSender(ip, end, hd);
+  const x = h264 ? new H264Sender(ip, end, hd, shape ? 1200 : 500) : new XboxSender(ip, end, hd);
   x.pieces = !!info && info.cast >= 5;
   let level;
-  try { await x.open; if (info && info.cast >= 4) await x.join(3); level = await x.adapt(!!shape, info && info.cast >= 3); } catch (e) { x.ws.close(); end(); throw e; }
+  if (h264) try { await x.start(); } catch (e) { x.ws && x.ws.close(); end(); throw e; }
+  else try { await x.open; if (info && info.cast >= 4) await x.join(3); level = await x.adapt(!!shape, info && info.cast >= 3); } catch (e) { x.ws.close(); end(); throw e; }
   // 720p after all: Chrome makes the picture smaller by itself, much faster than we would
   x.onSmaller = () => track.applyConstraints({ width: { max: Math.round(width * 1280 / 1920) }, height: { max: Math.round(width * 1280 / 1920 * 9 / 32) * 2 } }).catch(() => {});
   if (hd && !x.hd) x.onSmaller();
@@ -49,5 +55,5 @@ async function run({ streamId, ip, shape, view: v, size }) {
       x.sendFrame(f, crop(f.displayWidth, f.displayHeight));
     }
   })();
-  return { level, hd: x.hd, warning: x.refused || (size === '1080' && !hd ? 'old_console' : '') };
+  return { level, hd: x.hd, h264, warning: x.refused || (codec === 'h264' && !h264 ? 'old_console_h264' : '') || (size === '1080' && !hd ? 'old_console' : '') };
 }

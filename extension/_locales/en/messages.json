@@ -68,5 +68,22 @@
   "old_console": {
     "message": "Update CastBox360 on the console for 1080p: using 720p."
   },
-  "update": {"message": "New version $1 available: download it"}
+  "update": {
+    "message": "New version $1 available: download it"
+  },
+  "codec": {
+    "message": "Encoding"
+  },
+  "codecAuto": {
+    "message": "Automatic"
+  },
+  "codecH264": {
+    "message": "H.264 (finer picture, less network)"
+  },
+  "codecJpeg": {
+    "message": "JPEG (less delay)"
+  },
+  "old_console_h264": {
+    "message": "For H.264, update CastBox360 on the Xbox. Casting in JPEG."
+  }
 }

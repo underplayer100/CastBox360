@@ -1,6 +1,6 @@
 ENTRY(entry)
 SECTIONS {
-  . = 0x820c0000;
+  . = BASE;
   .t : { *(.text.entry) *(.text*) }
   .r : { *(.rodata*) *(.sdata*) *(.data*) }
   .bss : { *(.bss*) *(.sbss*) }
