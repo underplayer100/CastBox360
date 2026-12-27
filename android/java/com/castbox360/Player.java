@@ -86,6 +86,8 @@ final class Player extends Presentation {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void page(String s) {
+        if (android.util.Log.isLoggable("CastBox360", android.util.Log.DEBUG)) // adb shell setprop log.tag.CastBox360 DEBUG
+            WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(getContext());
         web.setBackgroundColor(Color.BLACK);
         WebSettings o = web.getSettings();
