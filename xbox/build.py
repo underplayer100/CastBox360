@@ -33,7 +33,8 @@ def base_xex():
 def compile_receiver():
     elf = HERE / 'cast.elf'
     subprocess.run([sys.executable, '-m', 'ziglang', 'cc', '-target', 'powerpc-freestanding-eabihf', '-mcpu=970', '-O2',
-                    '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-fno-builtin', '-mno-altivec', '-fno-pic',
+                    '-ffreestanding', '-fno-stack-protector', '-fno-sanitize=all', '-fno-builtin', '-maltivec', '-fno-vectorize',
+                    '-fno-slp-vectorize', '-fno-pic',
                     '-nostdlib', '-Wall', '-Wno-unused', '-Wl,-T,link.ld', '-Wl,-e,entry', '-Wl,--no-gc-sections',
                     '-o', 'cast.elf', 'src/cast.c'], cwd=HERE, check=True)
     e = elf.read_bytes()
@@ -48,6 +49,13 @@ def compile_receiver():
         assert mem == size, 'global variables are not allowed (the code section is read-only)'
         assert START <= va and va + size <= END, 'the receiver is too big'
         code += bytes(va - START - len(code)) + e[off:off + size]
+    # AltiVec instructions that the Xbox 360 does not have (integer multiplications and sums): running one would crash it
+    table, size, count = struct.unpack('>I', e[32:36])[0], *struct.unpack('>HH', e[46:50])
+    text = next(s for s in (struct.unpack('>10I', e[table + size * i:table + size * i + 40]) for i in range(count)) if s[3] == START)
+    for (w,) in struct.iter_unpack('>I', code[:text[5]]):
+        if w >> 26 == 4 and (w & 63 in (*range(32, 35), *range(36, 42)) or w & 0x7ff in (8, 72, 264, 328, 520, 584, 776, 840,
+                                                                                    1544, 1608, 1672, 1800, 1928, 782, 846, 974)):
+            sys.exit(f'forbidden vector instruction {w:08x}')
     return bytes(code)
 
 

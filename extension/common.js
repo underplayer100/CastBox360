@@ -46,12 +46,20 @@ class XboxSender {
     this.lanes = all;
   }
   send(b) { this.lanes[this.turn++ % this.lanes.length].send(b); }
+  get most() { return this.hd ? 380000 : 170000; } // no picture needs more bytes than that
+  get least() { return this.hd ? 0.45 : 0.6; } // lowest quality: 1080p hides the defects better
   get waiting() { return this.lanes.reduce((n, w) => n + w.bufferedAmount, 0); }
   // the console is late: lighter pictures, and fewer of them if that was not enough
   slowDown() {
-    this.quality = Math.max(0.6, this.quality - 0.05);
+    this.quality = Math.max(this.least, this.quality - 0.05);
     const now = performance.now();
     if (now - this.lastLate < 1000) return;
+    this.budget = Math.max(40000, this.budget * 0.8);
+    if (this.hd && now - this.lastLate < 8000 && this.quality < this.least + 0.05) { // the network does not follow: back to 720p
+      this.hd = false; this.force = true; this.quality = 0.6; this.lastLate = now;
+      if (this.onSmaller) this.onSmaller();
+      return;
+    }
     if (now - this.lastLate < 8000) this.gap = Math.min(66, Math.max(33, this.gap * 1.2));
     this.lastLate = now;
   }
@@ -70,10 +78,11 @@ class XboxSender {
     if (canTest) {
       let worst = 0;
       for (let i = 0; i < 8; i++) { worst = Math.max(worst, await this.test(0, 1)); await wait(10); }
-      const speed = 6 * 262144 / await this.test(65536, 24) * 1000; // bytes per second
+      let speed = 0; // bytes per second, best of four: Wi-Fi often has short dips
+      for (let i = 0; i < 4 && speed < 2.8e6; i++) speed = Math.max(speed, 6 * 262144 / await this.test(65536, 24) * 1000);
       level = speed > 2.8e6 ? 'excellent' : speed > 1.4e6 ? 'good' : 'slow';
-      if (this.hd && speed < 2.8e6) { this.hd = false; this.refused = 'net_too_slow'; }
-      this.budget = Math.min(this.hd ? 380000 : 170000, Math.max(40000, 0.9 * speed / 30));
+      if (this.hd && speed < 1.8e6) { this.hd = false; this.refused = 'net_too_slow'; }
+      this.budget = Math.min(this.most, Math.max(40000, 0.9 * speed / 30));
       if (level === 'slow') this.quality = 0.75;
       delay = isVideo ? (level === 'slow' ? 2500 : 1200) : Math.round(Math.min(500, Math.max(120, 90 + 3 * worst)));
       this.network = { speed, worst, delay, level };
@@ -82,12 +91,15 @@ class XboxSender {
     this.send(header('DELA', delay).buffer);
     return level;
   }
-  // two Float32Array (left, right) at 48 kHz
+  // two Float32Array (left, right) at 48 kHz. Sent in big packets: many small ones would hold up the pictures on the other connections
   sendAudio(l, r) {
     if (this.ws.readyState !== 1 || this.waiting > 2e6) return;
-    const v = header('SONS', l.length * 4, l.length * 4), c = s => Math.max(-1, Math.min(1, s)) * 32767;
-    for (let i = 0; i < l.length; i++) { v.setInt16(8 + 4 * i, c(l[i])); v.setInt16(10 + 4 * i, c(r[i])); }
-    this.send(v.buffer);
+    const size = this.maxInFlight > 6 ? 3840 : 960, c = s => Math.max(-1, Math.min(1, s)) * 32767; // 80 ms for videos, or 20 ms
+    for (let i = 0; i < l.length; i++) {
+      if (!this.sound) { this.sound = header('SONS', size * 4, size * 4); this.filled = 0; }
+      this.sound.setInt16(8 + 4 * this.filled, c(l[i])); this.sound.setInt16(10 + 4 * this.filled, c(r[i]));
+      if (++this.filled === size) { this.send(this.sound.buffer); this.sound = null; }
+    }
   }
   // at most 3 frames being compressed; the console buffer absorbs the Wi-Fi gaps
   canSend() { return this.ws.readyState === 1 && this.pending.size < 3 && this.inFlight < this.maxInFlight && this.waiting < 3e6; }
@@ -124,8 +136,12 @@ class XboxSender {
     for (let i = 0; i < STRIPS; i++) if (jpegs[i]) { v.setUint32(16 + 4 * i, jpegs[i].length); b.set(jpegs[i], o); o += jpegs[i].length; }
     this.send(b);
     this.inFlight++; this.bytes += b.length;
+    // the measure at the start is only a first guess: pictures get more bytes while they leave at once, fewer when they queue
+    const queue = this.inFlight / (this.maxInFlight > 6 ? 10 : 4), now = performance.now();
+    this.budget = Math.min(this.most, Math.max(40000, this.budget * (queue > 1 || this.waiting > 300000 ? 0.97 : queue < 0.5 ? 1.01 : 1)));
+    if (this.gap && now - this.lastLate > 4000) { this.gap = this.gap > 36 ? this.gap * 0.85 : 0; this.lastLate = now - 1000; } // all good again
     // quality follows the frame size and the network load, all the time
-    this.quality = total > this.budget || this.waiting > 300000 ? Math.max(0.6, this.quality - 0.04) : Math.min(0.93, this.quality + 0.005);
+    this.quality = total > this.budget || this.waiting > 300000 ? Math.max(this.least, this.quality - 0.04) : Math.min(0.93, this.quality + 0.005);
   }
 }
 

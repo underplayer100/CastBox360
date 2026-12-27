@@ -7,7 +7,7 @@ The PC converts in the background and displays nothing.
 """
 import argparse, struct, threading, time
 import av, numpy as np
-from castbox import Encoder, Lanes, WIDTH, HEIGHT, audio_message, find_xbox, frame_budget, network_test, supports_1080p
+from castbox import Encoder, Lanes, WIDTH, HEIGHT, audio_message, check_update, find_xbox, frame_budget, network_test, supports_1080p
 
 
 def fit(frame, size):
@@ -108,5 +108,6 @@ if __name__ == '__main__':
     p.add_argument('--1080p', dest='hd', action='store_true', help='send 1080p instead of 720p: sharper, for films')
     p.add_argument('--ip', help='console address (found automatically by default)')
     args = p.parse_args()
+    check_update()
     source = args.source or input('Drop a video here, or paste a direct link (mp4, webm...): ').strip('" ')
     play(source, args.ip or find_xbox(), hd=args.hd)

@@ -8,6 +8,8 @@
   button.go { background: #107c10 }
   button:disabled { opacity: .5 }
   label { display: block; margin-top: 8px; color: #aab }
+  #update { display: block; margin-top: 8px; color: #7ce07c }
+  #update[hidden] { display: none }
   #status { margin-top: 8px; color: #fb3; min-height: 18px }
 </style>
 <h1>CastBox360</h1>
@@ -21,6 +23,7 @@
 </label>
 <button id="stop" data-i18n="stop" hidden></button>
 <div id="status"></div>
+<a id="update" href="https://github.com/underplayer100/CastBox360#update" target="_blank" hidden></a>
 <script src="common.js"></script>
 <script src="popup.js"></script>
 </html>

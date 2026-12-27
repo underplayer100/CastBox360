@@ -5,7 +5,7 @@
 """
 import argparse, atexit, queue, struct, threading, time
 import cv2, numpy as np
-from castbox import Encoder, Lanes, WIDTH, HEIGHT, audio_message, find_xbox, frame_budget, network_test, to_pcm
+from castbox import Encoder, Lanes, WIDTH, HEIGHT, audio_message, check_update, find_xbox, frame_budget, network_test, to_pcm
 
 
 def test_pattern():
@@ -94,6 +94,7 @@ def main():
     p.add_argument('--no-sound', action='store_true')
     p.add_argument('--keep-pc-sound', action='store_true', help='do not mute the PC speakers')
     a = p.parse_args()
+    check_update()
     ip = a.ip or find_xbox()
     link = Lanes(ip)
     print('connected to', ip, '- press Ctrl+C to stop')

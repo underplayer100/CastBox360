@@ -67,5 +67,6 @@
   },
   "old_console": {
     "message": "Mets à jour CastBox360 sur la console pour le 1080p : envoi en 720p."
-  }
+  },
+  "update": {"message": "Nouvelle version $1 disponible : la télécharger"}
 }

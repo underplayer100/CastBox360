@@ -17,6 +17,9 @@ async function run({ streamId, ip, shape, view: v, size }) {
   const x = new XboxSender(ip, end, hd);
   let level;
   try { await x.open; if (info && info.cast >= 4) await x.join(3); level = await x.adapt(!!shape, info && info.cast >= 3); } catch (e) { x.ws.close(); end(); throw e; }
+  // 720p after all: Chrome makes the picture smaller by itself, much faster than we would
+  x.onSmaller = () => track.applyConstraints({ width: { max: Math.round(width * 1280 / 1920) }, height: { max: Math.round(width * 1280 / 1920 * 9 / 32) * 2 } }).catch(() => {});
+  if (hd && !x.hd) x.onSmaller();
   window.stats = { x, audio: 0, read: 0 };
   // the sound goes to the TV: the tab becomes silent on the PC, like with a Chromecast
   if (stream.getAudioTracks().length) {

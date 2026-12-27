@@ -23,10 +23,10 @@ final class Sound {
                 .setAudioPlaybackCaptureConfig(what).build();
         try {
             r.startRecording();
-            byte[] m = new byte[8 + 1920]; // 10 ms
+            byte[] m = new byte[8 + 3840]; // 20 ms: many small packets would hold up the pictures
             Encoder.put(m, 0, 'S' << 24 | 'O' << 16 | 'N' << 8 | 'S');
             while (cast.active()) {
-                int n = r.read(m, 8, 1920) & ~3;
+                int n = r.read(m, 8, 3840) & ~3;
                 if (n <= 0)
                     break;
                 for (int i = 8; i < 8 + n; i += 2) { // the console is big-endian

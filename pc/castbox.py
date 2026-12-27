@@ -3,6 +3,7 @@ import socket, struct, threading, time, urllib.request, json
 from concurrent.futures import ThreadPoolExecutor
 import cv2, numpy as np
 
+VERSION = '1.1'
 PORT = 7360
 STRIPS = 12              # a frame is 12 horizontal JPEG strips (64 lines each in 720p, 96 in 1080p), decoded in parallel on the console
 TICKS = 12176.5          # console clock units per second (time base / 4096)
@@ -16,6 +17,19 @@ def probe(ip, timeout=1.0):
             return ip if json.load(r).get('cast') else None
     except Exception:
         return None
+
+
+def check_update():
+    """Says when a newer version is on GitHub. Runs in the background and stays silent without internet."""
+    def look():
+        try:
+            with urllib.request.urlopen('https://raw.githubusercontent.com/underplayer100/CastBox360/main/version.json', timeout=4) as r:
+                latest = str(json.load(r)['pc'])
+            if [int(n) for n in latest.split('.')] > [int(n) for n in VERSION.split('.')]:
+                print(f'new version {latest} available: https://github.com/underplayer100/CastBox360#update', flush=True)
+        except Exception:
+            pass
+    threading.Thread(target=look, daemon=True).start()
 
 
 def supports_1080p(ip):

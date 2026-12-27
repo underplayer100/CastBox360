@@ -65,7 +65,19 @@ async function restorePage() {
   if (tab) await inPage(tab, () => window.castBox && window.castBox.restore()).catch(() => {});
 }
 
+// Extensions installed by hand cannot update themselves: once a day, look at the version number on GitHub and show a link.
+const newer = (a, b) => { const x = a.split('.'), y = b.split('.'); for (let i = 0; i < 3; i++) if ((x[i] | 0) !== (y[i] | 0)) return (x[i] | 0) > (y[i] | 0); return false; };
+async function checkUpdate() {
+  let { latest, checked } = await chrome.storage.local.get(['latest', 'checked']);
+  if (!(Date.now() - checked < 864e5)) try {
+    latest = String((await (await fetch('https://raw.githubusercontent.com/underplayer100/CastBox360/main/version.json', { signal: AbortSignal.timeout(5000), cache: 'no-store', credentials: 'omit' })).json()).extension);
+    await chrome.storage.local.set({ latest, checked: Date.now() });
+  } catch { return; } // no internet: next time
+  if (latest && newer(latest, chrome.runtime.getManifest().version)) { $('update').textContent = msg('update', latest); $('update').hidden = false; }
+}
+
 async function start() {
+  checkUpdate();
   document.querySelectorAll('[data-i18n]').forEach(e => e.textContent = msg(e.dataset.i18n));
   const { mode, size } = await chrome.storage.local.get(['mode', 'size']);
   if (mode === 'video' || mode === 'tab') $('mode').value = mode;

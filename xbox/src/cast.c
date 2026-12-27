@@ -13,6 +13,7 @@ typedef int i32;
 #define SURFACES 10      // decoded frames kept ahead
 #define STORE 0x2000000u // store of compressed frames: 32 MB
 #define QUEUE 1024u
+#define SETS 4           // frames shared by the decoding threads (3 at a time)
 #define MAX_FRAME 0x100000
 // Calls into functions of the base executable. Its ABI wants 0x80 spare stack bytes for the callee.
 #define TH(n, adr)                                                                                                               \
@@ -115,59 +116,59 @@ typedef struct {
     i32 res;
     u32 h;
     u32 copy;
+    volatile u32 over;
 } Strip; // shadow: working copy in normal (cached) memory, video memory is very slow to read
 typedef struct {
-    volatile u32 order, taken, done;
-    u32 pitch;
+    volatile u32 done;
+    u32 pitch, start, k, ts, hd, bad;
     Strip b[STRIPS];
+} Set; // the strips of one frame
+typedef struct {
+    volatile u32 taken, limit; // strips given to the threads, and strips ready, since the start
+    Set s[SETS];
 } Jobs;
 typedef struct {
     Jobs *t;
-    J j;
+    J j __attribute__((aligned(128)));
 } Worker;
 #define BARRIER __asm__ volatile("sync" ::: "memory")
 #define RELAX __asm__ volatile("or 31,31,31")
-static void work(Worker *f) {
+// Decodes one strip, the oldest one. Returns 0 if there is nothing to do.
+static u32 work(Worker *f) {
     Jobs *t = f->t;
-    for (;;) {
-        u32 i = __sync_fetch_and_add(&t->taken, 1);
-        if (i >= STRIPS)
-            return;
-        Strip *b = &t->b[i];
-        if (b->n)
-            b->res = decode_jpeg(&f->j, b->src, b->n, b->shadow, t->pitch);
-        if (b->copy) {
-            u64 *d = (u64 *)b->dst;
-            const u64 *s = (const u64 *)b->shadow;
-            for (u32 k = b->h * t->pitch / 32; k; k--) {
-                d[0] = s[0];
-                d[1] = s[1];
-                d[2] = s[2];
-                d[3] = s[3];
-                d += 4;
-                s += 4;
-            }
-            for (u32 a = (u32)b->dst & ~127u, e = (u32)b->dst + b->h * t->pitch; a < e; a += 128)
-                __asm__ volatile("dcbst 0,%0" ::"r"(a) : "memory");
-        }
-        BARRIER;
-        __sync_fetch_and_add(&t->done, 1);
-    }
+    u32 i;
+    do {
+        i = t->taken;
+        if (i == t->limit)
+            return 0;
+    } while (!__sync_bool_compare_and_swap(&t->taken, i, i + 1));
+    BARRIER;
+    u32 set = i / STRIPS, k = i % STRIPS;
+    Set *s = &t->s[set % SETS];
+    Strip *b = &s->b[k];
+    while (!t->s[(set + SETS - 1) % SETS].b[k].over) // same strip of the frame before, on another thread
+        RELAX;
+    BARRIER;
+    if (b->n)
+        b->res = decode_jpeg(&f->j, b->src, b->n, b->shadow, s->pitch, b->copy ? b->dst : 0);
+    if (b->copy && (!b->n || b->res))
+        copy_out(b->dst, b->shadow, b->h * s->pitch);
+    BARRIER;
+    b->over = 1;
+    __sync_fetch_and_add(&s->done, 1);
+    return 1;
 }
 static void worker_main(Worker *f) {
-    u32 seen = f->t->order;
-    for (;;) {
-        u32 i = 0;
-        while (f->t->order == seen) {
-            RELAX;
-            if (++i > 30000) {
-                sleep_ms(1);
-                i = 20000;
-            }
+    for (u32 i = 0;;) {
+        if (work(f)) {
+            i = 0;
+            continue;
         }
-        BARRIER;
-        seen = f->t->order;
-        work(f);
+        RELAX;
+        if (++i > 30000) {
+            sleep_ms(1);
+            i = 20000;
+        }
     }
 }
 static u32 ticks(void) {
@@ -282,7 +283,7 @@ typedef struct {
     Jobs *jobs;
     Worker *self;
     Audio *S;
-    u32 pitch[2], can_hd, last_hd, hd[SURFACES]; // [0]: 720p, [1]: 1080p
+    u32 pitch[2], can_hd, last_hd, last_g, hd[SURFACES]; // [0]: 720p, [1]: 1080p
     u8 *px[2][SURFACES];
     u8 *shadow;
     u32 version[STRIPS], surface_version[SURFACES][STRIPS];
@@ -291,7 +292,7 @@ typedef struct {
     volatile i32 base;
     volatile u32 connected, sock, stop;
     u32 sharp;
-    volatile u32 shown, repeated, skips, starved, received, decode_ticks;
+    volatile u32 shown, repeated, skips, starved, received, decoded, decode_ticks;
 } State;
 // Any connection that is not raw TCP: HTTP status, or start of a WebSocket (returns 1). 'first' holds the 4 bytes already read.
 static i32 answer_http(State *E, u32 *io, u32 first) {
@@ -308,10 +309,10 @@ static i32 answer_http(State *E, u32 *io, u32 first) {
     z = put_str(z, "\",\"audio\":\"");
     z = put_hex(z, S->res);
     u32 val[] = {S->callbacks, S->w,        S->underruns, S->skips,   E->received,
-                 E->shown,     E->repeated, E->skips,     E->starved, E->decode_ticks, E->sharp != 0};
-    const char *nm = "audio_callbacks\0audio_received\0audio_underruns\0audio_skips\0frames\0shown\0repeated\0skipped\0starved\0decode_ticks\0sharp";
+                 E->shown,     E->repeated, E->skips,     E->starved, E->decode_ticks, E->sharp != 0, E->decoded};
+    const char *nm = "audio_callbacks\0audio_received\0audio_underruns\0audio_skips\0frames\0shown\0repeated\0skipped\0starved\0decode_ticks\0sharp\0decoded";
     z = put_str(z, "\"");
-    for (u32 i = 0; i < 11; i++) {
+    for (u32 i = 0; i < 12; i++) {
         z = put_str(z, ",\"");
         z = put_str(z, nm);
         z = put_str(z, "\":");
@@ -379,7 +380,7 @@ static void network_main(State *E) {
         S->r = S->w;
         S->r0 = S->w;
         S->playing = 0;
-        S->underruns = S->skips = E->received = E->shown = E->repeated = E->skips = E->starved = E->decode_ticks = 0;
+        S->underruns = S->skips = E->received = E->shown = E->repeated = E->skips = E->starved = E->decoded = E->decode_ticks = 0;
         E->delay = 1218;
         E->late = 0;
         E->displayed = E->written;
@@ -550,82 +551,107 @@ static void network_main(State *E) {
             call_fn(F[CLOSE], 1, ios[i][1], 0, 0, 0, 0);
     }
 }
-// Decode thread: drains the store slightly ahead of the display. Replies: 2 = unreadable frame, 3 = running late (the sender
-// lightens).
+// Shares the strips of a frame between the threads.
+static void start_frame(State *E, Frame *q, u32 set, u32 k) {
+    Jobs *jobs = E->jobs;
+    Set *s = &jobs->s[set % SETS];
+    u32 g = q->g, hd = q->hd, pitch = E->pitch[hd], hb = (hd ? 96 : 64) * g, width = hd ? 1920 : 1280, height = hd ? 1080 : 720,
+        a = (u32)E->res + (q->pos & (STORE - 1));
+    s->start = ticks();
+    s->pitch = pitch;
+    s->done = s->bad = 0;
+    if (hd != E->last_hd) { // other size: the working copy starts again from black
+        for (u32 i = 0; i < 1080 * E->pitch[E->can_hd] / 4; i++)
+            ((u32 *)E->shadow)[i] = 0xff000000;
+        for (u32 i = 0; i < STRIPS; i++)
+            E->version[i]++;
+    }
+    E->last_hd = hd;
+    E->last_g = g;
+    if ((i32)(s->start - q->ts - (u32)E->base) - (i32)E->delay > 0)
+        E->late = 3;
+    for (u32 i = 0; i < STRIPS; i++) {
+        Strip *b = &s->b[i];
+        u32 y = i * hb;
+        b->src = (u8 *)a;
+        b->n = q->n[i];
+        b->res = 0;
+        a += (b->n + 127) & ~127u;
+        b->h = y >= height ? 0 : height - y < hb ? height - y : hb;
+        b->dst = E->px[hd][k] + y * pitch;
+        b->shadow = E->shadow + y * pitch;
+        if (b->n && jpeg_size(b->src, b->n) != (width << 16 | b->h)) {
+            b->n = 0;
+            s->bad = 1;
+        }
+        b->copy = 0;
+        for (u32 j = i * g; j < i * g + g && j < STRIPS; j++) {
+            if (b->n)
+                E->version[j]++;
+            if (b->h && (E->surface_version[k][j] != E->version[j] || E->hd[k] != hd))
+                b->copy = 1;
+            E->surface_version[k][j] = E->version[j];
+        }
+        b->over = 0;
+    }
+    E->ts[k] = q->ts;
+    E->hd[k] = hd;
+    BARRIER;
+    jobs->limit += STRIPS;
+}
+// Decode thread: prepares the frames slightly ahead of the display, and decodes like the other threads. Up to 3 frames are
+// shared at once, so no thread waits for the end of a frame. Replies: 2 = unreadable frame, 3 = running late (the sender lightens).
 static void decode_main(State *E) {
     Jobs *jobs = E->jobs;
+    u32 started = 0, finished = 0, last_end = ticks();
     for (;;) {
-        if (E->read_idx == E->write_idx) {
-            sleep_ms(1);
-            continue;
-        }
-        BARRIER;
-        Frame *q = &E->q[E->read_idx % QUEUE];
-        while (E->written - E->displayed >= SURFACES - 2 && !E->flush)
-            sleep_ms(1);
-        if (!E->flush) {
-            u32 t0 = ticks(), k = (E->written + 1) % SURFACES, g = q->g, hd = q->hd, pitch = E->pitch[hd], ok = 1,
-                hb = (hd ? 96 : 64) * g, width = hd ? 1920 : 1280, height = hd ? 1080 : 720,
-                a = (u32)E->res + (q->pos & (STORE - 1));
-            jobs->pitch = pitch;
-            if (hd != E->last_hd) { // other size: the working copy starts again from black
-                E->last_hd = hd;
-                for (u32 i = 0; i < 1080 * E->pitch[E->can_hd] / 4; i++)
-                    ((u32 *)E->shadow)[i] = 0xff000000;
-                for (u32 i = 0; i < STRIPS; i++)
-                    E->version[i]++;
-            }
-            if ((i32)(t0 - q->ts - (u32)E->base) - (i32)E->delay > 0)
-                E->late = 3;
-            for (u32 i = 0; i < STRIPS; i++) {
-                Strip *b = &jobs->b[i];
-                u32 y = i * hb;
-                b->src = (u8 *)a;
-                b->n = q->n[i];
-                b->res = 0;
-                a += (b->n + 127) & ~127u;
-                b->h = y >= height ? 0 : height - y < hb ? height - y : hb;
-                b->dst = E->px[hd][k] + y * pitch;
-                b->shadow = E->shadow + y * pitch;
-                if (b->n && jpeg_size(b->src, b->n) != (width << 16 | b->h)) {
-                    b->n = 0;
-                    ok = 0;
-                }
-                b->copy = 0;
-                for (u32 j = i * g; j < i * g + g && j < STRIPS; j++) {
-                    if (b->n)
-                        E->version[j]++;
-                    if (b->h && (E->surface_version[k][j] != E->version[j] || E->hd[k] != hd))
-                        b->copy = 1;
-                    E->surface_version[k][j] = E->version[j];
-                }
-            }
-            jobs->done = 0;
-            BARRIER;
-            jobs->taken = 0;
-            BARRIER;
-            jobs->order++;
-            BARRIER;
-            work(E->self);
-            while (jobs->done != STRIPS)
-                RELAX;
+        u32 moved = 0;
+        Set *s = &jobs->s[finished % SETS];
+        if (started != finished && s->done == STRIPS) { // the oldest frame is ready
             BARRIER;
             for (i32 i = 0; i < STRIPS; i++)
-                if (jobs->b[i].res)
-                    ok = 0;
-            if (!ok)
+                if (s->b[i].res)
+                    s->bad = 1;
+            if (s->bad)
                 E->late = 2;
-            E->decode_ticks += ticks() - t0;
-            E->ts[k] = q->ts;
-            E->hd[k] = hd;
+            u32 now = ticks();
+            E->decode_ticks += now - ((i32)(last_end - s->start) > 0 ? last_end : s->start);
+            last_end = now;
+            E->decoded++;
+            Frame *q = &E->q[E->read_idx % QUEUE];
             BARRIER;
             E->written++;
             E->connected = 1;
+            BARRIER;
+            E->read_pos = q->end;
+            BARRIER;
+            E->read_idx++;
+            finished++;
+            moved = 1;
         }
-        BARRIER;
-        E->read_pos = q->end;
-        BARRIER;
-        E->read_idx++;
+        u32 going = started - finished, next = E->read_idx + going;
+        if (next != E->write_idx && going < SETS - 1) {
+            BARRIER;
+            Frame *q = &E->q[next % QUEUE];
+            if (E->flush) {
+                if (!going) {
+                    E->read_pos = q->end;
+                    BARRIER;
+                    E->read_idx++;
+                    moved = 1;
+                }
+            } else if (E->written + going - E->displayed < SURFACES - 2 && (!going || (q->hd == E->last_hd && q->g == E->last_g))) {
+                start_frame(E, q, started, (E->written + going + 1) % SURFACES);
+                started++;
+                moved = 1;
+            }
+        }
+        if (work(E->self) || moved)
+            continue;
+        if (started != finished)
+            RELAX;
+        else
+            sleep_ms(1);
     }
 }
 __attribute__((section(".text.entry"), noreturn)) void entry(u32 *ls) {
@@ -664,8 +690,9 @@ __attribute__((section(".text.entry"), noreturn)) void entry(u32 *ls) {
     Jobs *jobs = (Jobs *)(buf + MAX_FRAME);
     Worker *self = 0;
     if (buf) {
-        jobs->order = 0;
-        jobs->taken = jobs->done = STRIPS;
+        jobs->taken = jobs->limit = 0;
+        for (i32 i = 0; i < SETS * STRIPS; i++)
+            jobs->s[i / STRIPS].b[i % STRIPS].over = 1;
         for (i32 i = 0; i < WORKERS; i++) {
             Worker *f = (Worker *)(buf + MAX_FRAME + 0x1000 + i * ((sizeof(Worker) + 255) & ~127u));
             f->t = jobs;
