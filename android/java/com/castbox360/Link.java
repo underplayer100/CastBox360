@@ -48,7 +48,7 @@ final class Link {
         }
     }
 
-    private static Socket connect(String ip) throws IOException {
+    static Socket connect(String ip) throws IOException {
         Socket s = new Socket();
         s.setTcpNoDelay(true);
         s.setSendBufferSize(1 << 18);
@@ -117,7 +117,8 @@ final class Link {
 
     // ---- looking for the console ----
 
-    static boolean probe(String ip, int timeout) {
+    /** What the console says about itself, or null. */
+    static String info(String ip, int timeout) {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(ip, PORT), timeout);
             s.setSoTimeout(1500);
@@ -126,12 +127,37 @@ final class Link {
             int n = 0, r;
             while (n < b.length && (r = s.getInputStream().read(b, n, b.length - n)) > 0) {
                 n += r;
-                if (new String(b, 0, n, "US-ASCII").contains("\"cast\""))
-                    return true;
+                String s1 = new String(b, 0, n, "US-ASCII");
+                if (s1.contains("\"cast\"") && s1.contains("}"))
+                    return s1;
             }
         } catch (IOException | RuntimeException ignored) {
         }
-        return false;
+        return null;
+    }
+
+    static boolean probe(String ip, int timeout) {
+        return info(ip, timeout) != null;
+    }
+
+    /** The console has two programs, one for JPEG and one for H.264: asks for one of them and waits until it is there. */
+    static void mode(String ip, boolean h264) throws IOException, InterruptedException {
+        boolean asked = false;
+        for (long end = System.nanoTime() + 30000000000L; System.nanoTime() < end; Thread.sleep(300)) {
+            String now = info(ip, 1500);
+            if (now == null)
+                continue;
+            if (now.contains("\"h264\"") == h264)
+                return;
+            if (!asked)
+                try (Socket s = connect(ip)) {
+                    s.getOutputStream().write((h264 ? "H264" : "JPEG").getBytes("US-ASCII"));
+                    asked = true;
+                    s.getInputStream().read(); // closed by the console
+                } catch (IOException ignored) {
+                }
+        }
+        throw new IOException("the console did not change");
     }
 
     /** Tries the last address, then every address of the local networks. */

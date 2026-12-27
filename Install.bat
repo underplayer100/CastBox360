@@ -13,6 +13,6 @@ for /f %%l in ('powershell -NoProfile -Command "(Get-UICulture).TwoLetterISOLang
 )
 python --version >nul 2>&1 || (echo %PY% & pause & exit /b 1)
 echo %GO%
-python -m pip install -q -r pc\requirements.txt ziglang pillow || (echo %NET% & pause & exit /b 1)
+python -m pip install -q -r pc\requirements.txt ziglang pillow cryptography || (echo %NET% & pause & exit /b 1)
 python xbox\build.py --copy || (echo %BAD% & pause & exit /b 1)
 pause

@@ -108,22 +108,30 @@ __attribute__((used)) static u32 tv_open(const char *path, u32 player) {
         s->next = s;
         s->io = T->io;
         s->ws = s->left = s->mi = 0;
-        char req[2000], rep[900];
-        i32 r = READ(T->io, (u8 *)req, 4)
-                    ? handshake(T->io, req, rep, "{\"mode\":\"h264\",\"cast\":6,\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\"}") : -1;
-        if (r >= 0) {
+        char req[2000] __attribute__((aligned(4))), rep[900];
+        u32 tag = 0;
+        i32 r = -1;
+        if (READ(T->io, (u8 *)req, 4)) {
+            tag = *(u32 *)req;
+            if (tag == TAG('H', '2', '6', '4') || tag == TAG('J', 'P', 'E', 'G'))
+                r = 2; // plain TCP
+            else
+                r = handshake(T->io, req, rep, "{\"mode\":\"h264\",\"cast\":6,\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\"}");
+        }
+        if (r == 0 || r == 1) {
             u32 l = 0;
             while (rep[l])
                 l++;
             call_fn(F[SEND], 1, c, (u32)rep, l, 0, 0);
         }
-        u32 tag = 0;
-        s->ws = 1;
-        if (r == 1 && stream_read(&s, (u8 *)&tag, 4) && tag == TAG('H', '2', '6', '4')) {
+        s->ws = r == 1;
+        if (r == 1 && !stream_read(&s, (u8 *)&tag, 4))
+            r = -1;
+        if (r > 0 && tag == TAG('H', '2', '6', '4')) {
             T->sock = c;
             return 0x360;
         }
-        if (r == 1 && tag)
+        if (r > 0)
             go_back(); // someone wants the other program
         call_fn(F[SHUT], 1, c, 1, 0, 0, 0);
         sleep_ms(30);
@@ -143,14 +151,14 @@ __attribute__((used)) static u32 tv_read(u32 file, u8 *d, u32 n, u32 *got) {
     *got = 0;
     if (T->over)
         return 1; // the end of the file: the player asks again several times
-    if (!next_message(s))
+    if (s->ws && !next_message(s))
         go_back(); // the PC has stopped: no need to play what is left
-    i32 g = some(T->sock, d, n < s->left ? n : s->left);
-    if (g > 0) {
+    i32 g = some(T->sock, d, s->ws && s->left < n ? s->left : n);
+    if (g <= 0)
+        go_back();
+    if (s->ws)
         unmask(s, d, g);
-        *got = g;
-    } else
-        T->over = 1;
+    *got = g;
     return 1;
 }
 __attribute__((used)) static u32 tv_seek(u32 file) { return 0; }

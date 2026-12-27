@@ -27,4 +27,10 @@
     <string name="bad_video">This video cannot be opened.</string>
     <string name="no_link">There is no link in what was shared.</string>
     <string name="update">New version %1$s available: download it</string>
+    <string name="codec">Encoding</string>
+    <string-array name="codecs">
+        <item>Automatic (H.264 for a video, JPEG for the phone)</item>
+        <item>H.264: finer picture, less network</item>
+        <item>JPEG: less delay</item>
+    </string-array>
 </resources>

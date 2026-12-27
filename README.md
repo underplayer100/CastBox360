@@ -5,6 +5,7 @@
 Like a Chromecast, but the receiver is your old Xbox 360.
 
 - 720p picture, up to 60 fps (the console scales it to 1080p if your TV supports it)
+- **H.264 or JPEG**, up to 1080p: you choose, or let it decide
 - sound in sync, played on the TV only
 - the console is found automatically, and a one-second network test picks the best settings for you
 - browser extension for Opera GX, Chrome and Edge: send the whole tab, or **just the video**
@@ -124,11 +125,23 @@ The setting is saved. If the console goes back to a low resolution after a resta
 By default the cast is in 720p, which is the smoothest, and the console enlarges it with a sharp filter. For films you can choose 1080p:
 
 - **browser extension**: choose **1080p** under **Picture**.
+- **PC screen**: choose **H.264 1080p** when `Cast my screen.bat` asks.
 - **video files**: `python send_video.py movie.mp4 --1080p`.
 
-1080p has 2.25 times more pixels. The console is fast enough (about 11 ms per picture), so the limit is the network: around 3 MB/s is needed, and a cable helps a lot. If the network or the PC does not follow, the cast goes back to 720p by itself. The PC screen and the phone are always in 720p.
+1080p has 2.25 times more pixels. In H.264 it needs about 1 MB/s. In JPEG it needs around 3 MB/s, a cable helps a lot, and the cast goes back to 720p by itself if the network or the PC does not follow. The phone is always in 720p.
 
-Every frame is a JPEG picture decoded by our own code. The console also has a hidden H.264 decoder, documented by [HG-ERIK](https://github.com/HG-ERIK/Xbox360-GPU-Video-Decoding), but CastBox360 does not use it yet.
+## H.264 or JPEG
+
+You can choose how the picture is sent, in the extension, in the app and when you cast the PC screen:
+
+| Encoding | Good for | Good to know |
+| --- | --- | --- |
+| **Automatic** | everybody | H.264 for a video, JPEG for a tab, a phone or a PC screen |
+| **H.264** | films, videos, slow Wi-Fi | finer picture, 3 times less network. 30 fps, and the TV is 0.5 to 2 seconds late |
+| **JPEG** | games, using the PC on the TV | the shortest delay, up to 60 fps |
+
+With H.264 the TV shows another screen for about 3 seconds at the start: the console is starting its video decoder. It goes back to CastBox360 by itself at the end.
+Video files sent with `Send a video.bat` still use JPEG. When you cast the whole phone in H.264, the black bars on its sides are not removed.
 
 ## Network: it adapts by itself
 
@@ -147,7 +160,7 @@ The extension, the app and the PC tools look at [version.json](version.json) her
 
 - **Extension**: download the project again, replace the `extension` folder, then press the reload arrow of CastBox360 on the extensions page.
 - **Android**: install the new [CastBox360.apk](https://github.com/underplayer100/CastBox360/releases/latest/download/CastBox360.apk) over the old one.
-- **PC tools and Xbox program**: download the project again, run `Install.bat`, and copy `xbox\CastBox360` over the old folder. The app and the extension also work with an older Xbox program, but more slowly.
+- **PC tools and Xbox program**: download the project again, run `Install.bat`, and copy `xbox\CastBox360` over the old folder. The app and the extension also work with an older Xbox program, but without H.264.
 
 ## Problems
 
@@ -167,7 +180,8 @@ Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/C
 
 - `xbox/src` is the receiver, in C: a tiny web and WebSocket server, a JPEG decoder that uses the vector units of the five free hardware threads, and an audio and video clock.
 - `xbox/build.py` compiles it with Zig and grafts it into a copy of [Butterscotch 360](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix), an open source homebrew program, which gives us a window, the network and the controller. The file is downloaded from its own page and checked. No Xbox program is stored in this repository.
-- `android` is the phone app: Java, plus a tiny JPEG encoder in C (NEON on phones). The same encoder, compiled to WebAssembly by `extension/build.py`, is used by the extension. `python android/build.py` builds it with the Android SDK, without Gradle.
+- H.264 uses a second program of the same folder, `h264.xex`: `xbox/src/h264.c` grafted the same way into [GPU Player 360](https://github.com/HG-ERIK/gpu-player-360). The player thinks it reads a file, and we give it what the network brings. `default.xex` starts it when needed.
+- `android` is the phone app: Java, plus a tiny JPEG encoder in C (NEON on phones). H.264 uses the video chip of the phone. The same encoder, compiled to WebAssembly by `extension/build.py`, is used by the extension. `python android/build.py` builds it with the Android SDK, without Gradle.
 - `pc` has the screen and video senders, `extension` is the browser extension.
 - The messages are described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
@@ -179,11 +193,11 @@ CastBox360 is made by [underplayer100](https://github.com/underplayer100), writt
 - **Running homebrew**: [BadUpdate](https://github.com/grimdoomer/Xbox360BadUpdate) by grimdoomer, the exploit this project was developed with.
 - **Knowing the processor**: the [Xenia](https://github.com/xenia-project/xenia) emulator, whose source code shows which vector instructions the console has.
 - **The JPEG decoder**: its first version used the inverse DCT of [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain). The current one uses the fast DCT of Arai, Agui and Nakajima (AAN).
-- **H.264 on the console**: [HG-ERIK](https://github.com/HG-ERIK/Xbox360-GPU-Video-Decoding) documented the hidden decoder, a good base for a future version.
+- **H.264 on the console**: [GPU Player 360](https://github.com/HG-ERIK/gpu-player-360) and [FFmpeg for Xbox 360 with GPU support](https://github.com/HG-ERIK/ffmpeg-xbox360-gpu) by HG-ERIK. All the H.264 decoding is that work, based on [FFmpeg](https://ffmpeg.org). Thank you!
 - **Tools**: [Zig](https://ziglang.org) compiles the C code for the console, the phone and the browser. The PC tools use [OpenCV](https://opencv.org), [NumPy](https://numpy.org) and [PyAV](https://github.com/PyAV-Org/PyAV).
 
 YouTube, Twitch, Xbox and the other names belong to their owners. This project is not affiliated with them.
 
 ## License
 
-The code in this repository is under the [MIT license](LICENSE). The Butterscotch 360 program that `build.py` downloads is not part of it and keeps its own license (MPL-2.0).
+The code in this repository is under the [MIT license](LICENSE). The programs that `build.py` downloads are not part of it and keep their own licenses: Butterscotch 360 (MPL-2.0) and GPU Player 360 (GPL-3.0). The Xbox files it builds are for your own console: they contain these programs, so sharing them means following these licenses too.

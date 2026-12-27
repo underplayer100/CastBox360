@@ -2,7 +2,7 @@
 
 The console listens on TCP port **7360**. All numbers are 32-bit big-endian. The same port accepts:
 
-- **HTTP**: any plain request returns a small JSON status (`cast` is the version, 3 or more has the speed test, 4 or more accepts 1080p and `VOIE` on WebSockets, 5 accepts messages cut in pieces). Used to find the console.
+- **HTTP**: any plain request returns a small JSON status (`cast` is the version, 3 or more has the speed test, 4 or more accepts 1080p and `VOIE` on WebSockets, 5 accepts messages cut in pieces, 6 has H.264). `mode` is `jpeg` or `h264`, see the end of this page. Used to find the console.
 - **WebSocket**: used by the browser extension. The messages below are sent as binary data.
 - **Raw TCP**: the messages below, directly.
 
@@ -18,6 +18,7 @@ Only one sender at a time.
 | `DELA` | milliseconds (40 to 8000) | live mode: buffer kept between capture and display |
 | `FILM` | milliseconds (40 to 8000) | movie mode: everything is sent ahead, the clock starts at the first frame |
 | `VOIE` | count (1 to 8) | open count - 1 more connections of the same kind, wait for answer 9, then send whole messages on each one in turn. On WebSockets (version 5) a message may also be cut in several WebSocket messages, each one on the next connection |
+| `H264` | nothing | the console closes the connection and starts its H.264 program (about 3 seconds) |
 | `TEST` | size (up to 4 MB), bytes | speed test: the console drops the bytes, then answers |
 
 Frames must be 1280x720 or 1920x1080, baseline JPEG, 4:2:0, at most 1 MB. Timestamps count 12176.5 units per second (the console time base divided by 4096) and may wrap.
@@ -37,3 +38,16 @@ Frames must be 1280x720 or 1920x1080, baseline JPEG, 4:2:0, at most 1 MB. Timest
 The console never lets more than 64 KB wait on one connection. When the network has some delay, that limits the speed, and several connections in turn can go faster. Cutting the frames in pieces of 16 KB keeps all of them busy. Avoid many small messages: send the sound in blocks of 20 ms or more.
 
 The status is not available during a cast. Just after one, `decode_ticks / decoded` gives the time spent on each frame, in the same units as the timestamps.
+
+## H.264
+
+The H.264 decoder is a second program, `h264.xex`, on the same port. To use it:
+
+1. Send `H264` to the normal program, then ask for the status until `mode` is `h264`.
+2. Connect again (raw TCP or WebSocket) and send `H264`.
+3. Send a live **Matroska** file on this single connection, cut as you like: H.264 (`V_MPEG4/ISO/AVC`, up to 1920x1080, 30 fps) and 48 kHz stereo 16-bit little-endian sound (`A_PCM/INT/LIT`). Segment of unknown size, one block per cluster.
+4. Close the connection: the console goes back to the normal program.
+
+The console follows the clock of the **sound**, so there must always be some, even silent, and the pictures must be stamped with the same clock. Send the first 0.3 to 1 second at once: this is the reserve that hides the dips of the network. There are no answers.
+
+`JPEG` instead of `H264` in step 2 goes back to the normal program. So do 30 seconds without a sender, or 15 seconds without data.

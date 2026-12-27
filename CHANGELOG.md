@@ -1,5 +1,24 @@
 # Changelog
 
+## 4.2
+
+**New**
+
+- **H.264**: the PC or the phone compresses the video with its own video chip, and the graphics chip of the Xbox decodes it. The picture is finer, and a 1080p cast needs about 1 MB/s instead of 3.
+- You choose the **encoding** in the extension, in the Android app and when you cast the PC screen: **Automatic**, **H.264** or **JPEG**. Automatic uses H.264 for a video, and JPEG for a tab, a phone or a PC screen because it arrives sooner.
+- The PC screen can be sent in 1080p, with H.264.
+
+**Good to know**
+
+- H.264 needs the new Xbox program: run `Install.bat` again and copy the whole `xbox\CastBox360` folder to your drive. Without it, everything still works in JPEG.
+- The console takes about 3 seconds to switch to its H.264 decoder, and goes back by itself at the end.
+
+**Install**
+
+- **Phone**: download `CastBox360.apk` below and open it.
+- **Browser**: extract `CastBox360-extension.zip`, then load the folder as an unpacked extension.
+- **Xbox**: see the [README](https://github.com/underplayer100/CastBox360#install).
+
 ## 4.1
 
 **New**

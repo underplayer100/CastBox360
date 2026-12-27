@@ -13,6 +13,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.io.InputStream;
@@ -28,6 +29,7 @@ public final class MainActivity extends Activity {
     private TextView status;
     private CheckBox sound;
     private EditText address;
+    private Spinner codec; // in the order of CastService.AUTO, FORCE_H264, FORCE_JPEG
     private View buttons;
     private Uri source; // the video to cast, or null for the whole phone
 
@@ -67,6 +69,8 @@ public final class MainActivity extends Activity {
             if (CastService.running && CastService.single)
                 order(CastService.SUBTITLES, 0);
         });
+        codec = (Spinner) findViewById(R.id.codec);
+        codec.setSelection(getPreferences(MODE_PRIVATE).getInt("codec", CastService.AUTO));
         address.setText(getPreferences(MODE_PRIVATE).getString("address", ""));
         cast.setOnClickListener(v -> {
             if (CastService.running)
@@ -187,7 +191,8 @@ public final class MainActivity extends Activity {
 
     private void permissions() {
         getPreferences(MODE_PRIVATE).edit().putString("address", address.getText().toString().trim())
-                .putBoolean("sound", sound.isChecked()).apply();
+                .putBoolean("sound", sound.isChecked())
+                .putInt("codec", codec.getSelectedItemPosition()).apply();
         if (Build.VERSION.SDK_INT >= 23) {
             ArrayList<String> ask = new ArrayList<>();
             if (Build.VERSION.SDK_INT >= 29 && sound.isChecked() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
@@ -236,7 +241,8 @@ public final class MainActivity extends Activity {
 
     private void begin(int result, Intent data) {
         Intent i = video(new Intent(this, CastService.class)).putExtra(CastService.RESULT, result).putExtra(CastService.DATA, data)
-                .putExtra(CastService.IP, address.getText().toString().trim()).putExtra(CastService.SOUND, withSound());
+                .putExtra(CastService.IP, address.getText().toString().trim()).putExtra(CastService.SOUND, withSound())
+                .putExtra(CastService.CODEC, codec.getSelectedItemPosition());
         if (Build.VERSION.SDK_INT >= 26)
             startForegroundService(i);
         else

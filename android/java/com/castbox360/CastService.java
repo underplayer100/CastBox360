@@ -27,15 +27,19 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.DisplayMetrics;
 import android.view.Display;
+import android.view.Surface;
 
 import java.io.IOException;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** The cast itself. It keeps running while the user is in another app. */
 public final class CastService extends Service {
     static final String STOP = "stop", RESULT = "result", DATA = "data", IP = "ip", SOUND = "sound",
-            OPEN = "open", TOGGLE = "toggle", SEEK = "seek", SUBTITLES = "subtitles";
+            OPEN = "open", TOGGLE = "toggle", SEEK = "seek", SUBTITLES = "subtitles", CODEC = "codec";
+    static final int AUTO = 0, FORCE_H264 = 1, FORCE_JPEG = 2;
     // read by the screen of the app
     static volatile boolean running, single; // single: one video instead of the whole phone
     static volatile int message, fps;
@@ -47,6 +51,7 @@ public final class CastService extends Service {
     private Player player; // main thread only
     private MediaProjection projection;
     private Link link;
+    private H264 film; // instead of the link, when the picture is sent in H.264
     private HandlerThread events;
     private PowerManager.WakeLock screenOn;
     private WifiManager.WifiLock wifi;
@@ -103,7 +108,8 @@ public final class CastService extends Service {
         }
         String ip = i.getStringExtra(IP);
         boolean sound = data != null && i.getBooleanExtra(SOUND, true) && Build.VERSION.SDK_INT >= 29;
-        new Thread(() -> cast(ip, sound), "cast").start();
+        int codec = i.getIntExtra(CODEC, AUTO);
+        new Thread(() -> cast(ip, sound, codec), "cast").start();
         return START_NOT_STICKY;
     }
 
@@ -140,7 +146,7 @@ public final class CastService extends Service {
 
     // ---- the cast ----
 
-    private void cast(String ip, boolean sound) {
+    private void cast(String ip, boolean sound, int codec) {
         int why = R.string.not_found;
         try {
             SharedPreferences p = getSharedPreferences("cast", MODE_PRIVATE);
@@ -149,10 +155,24 @@ public final class CastService extends Service {
             if (ip == null || !active)
                 return;
             message = R.string.testing;
+            String console = Link.info(ip, 3000);
+            // automatic: H.264 for a video (lighter and finer), JPEG for the whole phone (it arrives sooner)
+            Matcher v = Pattern.compile("\"cast\":(\\d+)").matcher(console == null ? "" : console);
+            boolean h264 = v.find() && Integer.parseInt(v.group(1)) >= 6 && (codec == FORCE_H264 || codec == AUTO && single);
+            if (console != null && console.contains("\"h264\"")) // it is still in the other program
+                Link.mode(ip, false);
             Link l = new Link(ip, single);
+            H264 f = null;
+            if (h264) {
+                l.close(); // it has measured the network
+                Link.mode(ip, true);
+                f = new H264(ip, l.speed, single ? 1000 : 400);
+            }
             synchronized (this) {
                 link = l;
+                film = f;
             }
+            H264 to = f;
             why = R.string.lost;
             p.edit().putString(IP, ip).apply();
             speed = l.speed;
@@ -162,7 +182,7 @@ public final class CastService extends Service {
                 new Thread(() -> {
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
                     try {
-                        Sound.run(projection, l, this, single);
+                        Sound.run(projection, l, to, this, single);
                     } catch (IOException e) {
                         finish(R.string.lost);
                     } catch (RuntimeException e) { // refused by the phone: at least keep its own sound
@@ -171,7 +191,10 @@ public final class CastService extends Service {
                 }, "sound").start();
             }
             message = R.string.casting;
-            pictures(l);
+            if (f != null)
+                film(f);
+            else
+                pictures(l);
         } catch (IOException | InterruptedException | RuntimeException e) {
             android.util.Log.w("CastBox360", "stopped", e);
         } finally {
@@ -193,6 +216,56 @@ public final class CastService extends Service {
         return r;
     }
 
+    /** The screen that goes to the TV: a copy of the phone, or an invisible one with only the video. */
+    private VirtualDisplay screen(Surface to) {
+        if (source == null)
+            return projection.createVirtualDisplay("CastBox360", Encoder.WIDTH, Encoder.HEIGHT, 320, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, to, null, null);
+        VirtualDisplay screen = ((DisplayManager) getSystemService(DISPLAY_SERVICE)).createVirtualDisplay("CastBox360", Encoder.WIDTH, Encoder.HEIGHT, 160, to,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+        main.post(() -> {
+            try {
+                player = new Player(this, screen.getDisplay());
+                player.show();
+                player.open(source);
+            } catch (RuntimeException e) { // no WebView on this phone...
+                android.util.Log.w("CastBox360", "player", e);
+                finish(R.string.bad_video);
+            }
+        });
+        return screen;
+    }
+
+    private void release(VirtualDisplay screen) {
+        if (source != null)
+            main.post(() -> {
+                closePlayer();
+                screen.release();
+            });
+        else
+            screen.release();
+    }
+
+    /** H.264: the screen is drawn straight into the encoder of the phone. */
+    private void film(H264 f) throws IOException {
+        VirtualDisplay screen = screen(f.surface);
+        try {
+            int shown = 0;
+            long since = System.nanoTime();
+            while (active) {
+                shown += f.work();
+                long now = System.nanoTime();
+                if (now - since > 1000000000L) {
+                    fps = Math.round(shown * 1e9f / (now - since));
+                    shown = 0;
+                    since = now;
+                }
+            }
+        } finally {
+            release(screen);
+            f.release();
+        }
+    }
+
     private void pictures(Link l) throws InterruptedException {
         ArrayBlockingQueue<Encoder.Packet> ready = new ArrayBlockingQueue<>(1), empty = new ArrayBlockingQueue<>(3);
         for (int i = 0; i < 3; i++)
@@ -203,21 +276,7 @@ public final class CastService extends Service {
         Display display = ((DisplayManager) getSystemService(DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
         DisplayMetrics m = new DisplayMetrics();
         ImageReader reader = reader(Encoder.WIDTH);
-        VirtualDisplay screen = source == null
-                ? projection.createVirtualDisplay("CastBox360", Encoder.WIDTH, Encoder.HEIGHT, 320, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, null)
-                : ((DisplayManager) getSystemService(DISPLAY_SERVICE)).createVirtualDisplay("CastBox360", Encoder.WIDTH, Encoder.HEIGHT, 160, reader.getSurface(),
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
-        if (source != null)
-            main.post(() -> {
-                try {
-                    player = new Player(this, screen.getDisplay());
-                    player.show();
-                    player.open(source);
-                } catch (RuntimeException e) { // no WebView on this phone...
-                    android.util.Log.w("CastBox360", "player", e);
-                    finish(R.string.bad_video);
-                }
-            });
+        VirtualDisplay screen = screen(reader.getSurface());
         Image image = null;
         Framing framing = new Framing();
         long last = 0, cost = 0, lastFresh = 0, gap = 33000000;
@@ -273,13 +332,7 @@ public final class CastService extends Service {
                     encoder.late = true;
             }
         } finally {
-            if (source != null)
-                main.post(() -> {
-                    closePlayer();
-                    screen.release();
-                });
-            else
-                screen.release();
+            release(screen);
             if (image != null)
                 image.close();
             reader.close();
@@ -333,7 +386,10 @@ public final class CastService extends Service {
             }
             if (link != null)
                 link.close();
+            if (film != null)
+                film.close();
             link = null;
+            film = null;
         }
         stopSelf();
     }

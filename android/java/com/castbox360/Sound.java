@@ -12,7 +12,7 @@ import java.io.IOException;
 /** Sends the sound played by the other apps (Android 10 or newer). Never opens the microphone. */
 @TargetApi(29)
 final class Sound {
-    static void run(MediaProjection projection, Link link, CastService cast, boolean onlyOurs) throws IOException {
+    static void run(MediaProjection projection, Link link, H264 film, CastService cast, boolean onlyOurs) throws IOException {
         AudioPlaybackCaptureConfiguration.Builder b = new AudioPlaybackCaptureConfiguration.Builder(projection)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME)
                 .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN);
@@ -32,6 +32,10 @@ final class Sound {
                 int n = r.read(m, 8, 3840) & ~3;
                 if (n <= 0)
                     break;
+                if (film != null) {
+                    film.sound(m, 8, n);
+                    continue;
+                }
                 for (int i = 8; i < 8 + n; i += 2) { // the console is big-endian
                     byte t = m[i];
                     m[i] = m[i + 1];
