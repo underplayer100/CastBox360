@@ -181,7 +181,7 @@ Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/C
 - `xbox/src` is the receiver, in C: a tiny web and WebSocket server, a JPEG decoder that uses the vector units of the five free hardware threads, and an audio and video clock.
 - `xbox/build.py` compiles it with Zig and grafts it into a copy of [Butterscotch 360](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix), an open source homebrew program, which gives us a window, the network and the controller. The file is downloaded from its own page and checked. No Xbox program is stored in this repository.
 - H.264 uses a second program of the same folder, `h264.xex`: `xbox/src/h264.c` grafted the same way into [GPU Player 360](https://github.com/HG-ERIK/gpu-player-360). The player thinks it reads a file, and we give it what the network brings. `default.xex` starts it when needed.
-- `android` is the phone app: Java, plus a tiny JPEG encoder in C (NEON on phones). H.264 uses the video chip of the phone. The same encoder, compiled to WebAssembly by `extension/build.py`, is used by the extension. `python android/build.py` builds it with the Android SDK, without Gradle.
+- `android` is the phone app: Java, plus a tiny JPEG encoder in C (NEON on phones). H.264 uses the video chip of the phone. The JPEG encoder, compiled to WebAssembly by `extension/build.py`, is used by the extension. `python android/build.py` builds it with the Android SDK, without Gradle.
 - `pc` has the screen and video senders, `extension` is the browser extension.
 - The messages are described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
