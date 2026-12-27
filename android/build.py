@@ -42,7 +42,7 @@ def main():
             '-Wl,-z,max-page-size=16384', '-o', lib, HERE / 'jni/encoder.c')
 
     run(tools / f'aapt2{exe}', 'compile', '--dir', HERE / 'res', '-o', OUT / 'res.zip')
-    run(tools / f'aapt2{exe}', 'link', '-o', OUT / 'base.apk', '-I', platform, '--manifest', HERE / 'AndroidManifest.xml', '--java', OUT, OUT / 'res.zip')
+    run(tools / f'aapt2{exe}', 'link', '-o', OUT / 'base.apk', '-I', platform, '--manifest', HERE / 'AndroidManifest.xml', '-A', HERE / 'assets', '--java', OUT, OUT / 'res.zip')
     sources = [*(HERE / 'java').rglob('*.java'), *OUT.rglob('R.java')]
     run('javac', '-nowarn', '-source', '8', '-target', '8', '-bootclasspath', os.pathsep.join(map(str, (platform, tools / 'core-lambda-stubs.jar'))), '-encoding', 'utf-8', '-d', OUT / 'classes', *sources)
     run('java', '-cp', tools / 'lib/d8.jar', 'com.android.tools.r8.D8', '--release', '--min-api', '21', '--lib', platform, '--output', OUT,

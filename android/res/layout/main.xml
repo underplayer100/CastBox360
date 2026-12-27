@@ -10,13 +10,24 @@
         <Button android:id="@+id/cast" android:layout_width="match_parent" android:layout_height="72dp"
             android:layout_marginTop="24dp" android:background="@drawable/button" android:text="@string/start"
             android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="20sp" />
+        <Button android:id="@+id/video" android:layout_width="match_parent" android:layout_height="56dp"
+            android:layout_marginTop="12dp" android:background="@drawable/button" android:text="@string/pick"
+            android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="18sp" />
+        <TextView style="@style/Text" android:text="@string/share" />
         <TextView android:id="@+id/status" style="@style/Text" android:textColor="#7CE07C" android:textStyle="bold"
             android:minLines="2" android:accessibilityLiveRegion="polite" />
+        <LinearLayout android:id="@+id/buttons" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:visibility="gone">
+            <Button android:id="@+id/back" style="@style/Control" android:text="@string/back" />
+            <Button android:id="@+id/toggle" style="@style/Control" android:text="@string/toggle" />
+            <Button android:id="@+id/forward" style="@style/Control" android:text="@string/forward" />
+        </LinearLayout>
         <CheckBox android:id="@+id/sound" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:textSize="16sp" android:text="@string/sound" />
         <TextView style="@style/Text" android:text="@string/tip" />
         <EditText android:id="@+id/address" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="16dp" android:minHeight="48dp" android:hint="@string/address" android:inputType="phone"
             android:digits="0123456789." android:maxLength="15" android:imeOptions="actionDone" android:textSize="16sp" />
+        <TextView android:id="@+id/update" style="@style/Text" android:textColor="#7CE07C" android:minHeight="48dp" android:visibility="gone" />
     </LinearLayout>
 </ScrollView>

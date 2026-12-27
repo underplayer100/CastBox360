@@ -26,7 +26,7 @@ final class Link {
     float speed;  // MB/s
     int fps = 30, delay = 150;
 
-    Link(String ip) throws IOException {
+    Link(String ip, boolean video) throws IOException {
         try {
             lanes[0] = connect(ip);
             byte[] m = new byte[8];
@@ -39,6 +39,8 @@ final class Link {
             if (answer() != 9)
                 throw new IOException("refused");
             test();
+            if (video) // nobody touches the picture: a longer buffer hides the Wi-Fi dips
+                delay = Math.max(delay, 600);
             message('D' << 24 | 'E' << 16 | 'L' << 8 | 'A', delay);
         } catch (IOException e) {
             close();

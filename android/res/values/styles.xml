@@ -8,6 +8,13 @@
         <item name="android:navigationBarColor">@color/back</item>
         <item name="android:colorAccent">#4CC24C</item>
     </style>
+    <style name="Control">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">56dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">16sp</item>
+    </style>
     <style name="Text">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

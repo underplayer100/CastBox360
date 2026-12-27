@@ -8,7 +8,7 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 - sound in sync, played on the TV only
 - the console is found automatically, and a one-second network test picks the best settings for you
 - browser extension for Opera GX, Chrome and Edge: send the whole tab, or **just the video**
-- Android app (under 100 KB, Android 5.0 and newer): the whole phone on the TV, YouTube included
+- Android app (under 100 KB, Android 5.0 and newer): the whole phone on the TV, or **just one video** while you use the phone for something else
 - video files are buffered ahead on the console, so small Wi-Fi drops do not show
 - the TV does not dim while you cast, even if you do not touch the controller
 - everything stays on your local network: no account, no server, no internet needed on the console
@@ -18,7 +18,7 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 
 **In short:** run `Install.bat` on the PC, start CastBox360 on the Xbox, then click the browser extension. That's it.
 
-[What you need](#what-you-need) · [Install](#install) · [Use it](#use-it) · [Android phone](#android-phone) · [1080p](#set-your-console-to-1080p) · [Problems](#problems) · [What's next](#whats-next)
+[What you need](#what-you-need) · [Install](#install) · [Use it](#use-it) · [Android phone](#android-phone) · [1080p](#set-your-console-to-1080p) · [Update](#update) · [Problems](#problems) · [What's next](#whats-next)
 
 ## What you need
 
@@ -64,12 +64,21 @@ While you cast, the PC is silent and the sound comes out of the TV, so there is 
 
 1. On the phone, open [CastBox360.apk](https://github.com/underplayer100/CastBox360/raw/main/android/CastBox360.apk) and install it. Android warns you because the app does not come from the Play Store: allow your browser to install apps. The [source code](android) is here if you want to check it or build it yourself.
 2. Start **CastBox360** on the Xbox, with the phone on the same Wi-Fi.
-3. Open the app and tap **Cast to the Xbox**. Android asks for two or three permissions, then the phone is on the TV.
-4. Open YouTube, your photos, a game... and turn the phone sideways to fill the TV.
+3. Then choose:
+
+| I want to send... | Do this |
+| --- | --- |
+| a YouTube video, a Twitch channel, a video from a web page | in that app or browser, press **Share**, then **CastBox360** |
+| a video of the phone | in the app, **Choose a video of the phone** |
+| the whole phone | in the app, **Cast the whole phone**, then turn the phone sideways to fill the TV |
+
+With a single video, only the video goes to the TV. The phone can do something else, and the app has pause and 10-second jump buttons. The site plays in its own official player, without your account: private or paid videos do not work.
+
+Android asks for a "screen capture" permission each time: it is also needed for the sound.
 
 - **Sound**: it needs Android 10 or newer, and the phone is silent meanwhile. Android calls this permission "record audio", but the microphone is never opened. On older phones the sound stays on the phone. A few apps do not let others capture their sound.
 - **Full screen videos**: the black bars on the sides of long phones are removed by themselves.
-- Everything visible on the phone is on the TV, **notifications included**. Turn on "Do not disturb" if you want privacy.
+- When you cast the whole phone, everything visible is on the TV, **notifications included**. Turn on "Do not disturb" if you want privacy.
 - To stop: the app, its notification, or **B** on the controller.
 
 ## Set your console to 1080p
@@ -92,7 +101,7 @@ By default the cast is in 720p, which is the smoothest, and the console enlarges
 - **browser extension**: choose **1080p** under **Picture**.
 - **video files**: `python send_video.py movie.mp4 --1080p`.
 
-1080p has 2.25 times more pixels, so it needs a good network and is made for 24 to 30 fps. If the network is too slow, or if CastBox360 on the console is an older version, the cast falls back to 720p and tells you. The PC screen and the phone are always in 720p.
+1080p has 2.25 times more pixels. The console is fast enough (about 11 ms per picture), so the limit is the network: around 3 MB/s is needed, and a cable helps a lot. If the network or the PC does not follow, the cast goes back to 720p by itself. The PC screen and the phone are always in 720p.
 
 Every frame is a JPEG picture decoded by our own code. The console also has a hidden H.264 decoder, documented by [HG-ERIK](https://github.com/HG-ERIK/Xbox360-GPU-Video-Decoding), but CastBox360 does not use it yet.
 
@@ -106,6 +115,14 @@ When a cast starts, a short test measures your network and chooses the frame rat
 | good | 2.5 to 5 MB/s | nothing |
 | limited | 1.2 to 2.5 MB/s | works, with a softer picture when everything moves |
 | slow | below 1.2 MB/s | use a cable for the console or the PC, or move closer to the Wi-Fi |
+
+## Update
+
+The extension, the app and the PC tools look at [version.json](version.json) here, on GitHub (once a day for the extension and the app), and tell you when a new version is out. Nothing else is sent.
+
+- **Extension**: download the project again, replace the `extension` folder, then press the reload arrow of CastBox360 on the extensions page.
+- **Android**: install the new [CastBox360.apk](https://github.com/underplayer100/CastBox360/raw/main/android/CastBox360.apk) over the old one.
+- **PC tools and Xbox program**: download the project again, run `Install.bat`, and copy `xbox\CastBox360` over the old folder. The app and the extension also work with an older Xbox program, but more slowly.
 
 ## Problems
 
@@ -123,7 +140,7 @@ Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/C
 
 ## How it works
 
-- `xbox/src` is the receiver, in C: a tiny web and WebSocket server, a JPEG decoder running on several cores, and an audio and video clock.
+- `xbox/src` is the receiver, in C: a tiny web and WebSocket server, a JPEG decoder that uses the vector units of the five free hardware threads, and an audio and video clock.
 - `xbox/build.py` compiles it with Zig and grafts it into a copy of [Butterscotch 360](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix), an open source homebrew program, which gives us a window, the network and the controller. The file is downloaded from its own page and checked. No Xbox program is stored in this repository.
 - `android` is the phone app: Java, plus a tiny JPEG encoder in C (NEON on phones). The same encoder, compiled to WebAssembly by `extension/build.py`, is used by the extension. `python android/build.py` builds it with the Android SDK, without Gradle.
 - `pc` has the screen and video senders, `extension` is the browser extension.
@@ -132,7 +149,7 @@ Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/C
 ## Credits
 
 - [Butterscotch 360 Refresh Hotfix](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix) by David2dev-svg, and the projects it comes from ([flaf1x](https://github.com/flaf1x/Butterscotch360-Refresh), [ceilingtilefan](https://github.com/ceilingtilefan/Butterscotch-360), [ButterscotchRunner](https://github.com/ButterscotchRunner/Butterscotch))
-- the inverse DCT comes from [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain)
+- the first version of the JPEG decoder used the inverse DCT of [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain)
 - written with the help of Claude Code
 
 ## License

@@ -12,10 +12,13 @@ import java.io.IOException;
 /** Sends the sound played by the other apps (Android 10 or newer). Never opens the microphone. */
 @TargetApi(29)
 final class Sound {
-    static void run(MediaProjection projection, Link link, CastService cast) throws IOException {
-        AudioPlaybackCaptureConfiguration what = new AudioPlaybackCaptureConfiguration.Builder(projection)
+    static void run(MediaProjection projection, Link link, CastService cast, boolean onlyOurs) throws IOException {
+        AudioPlaybackCaptureConfiguration.Builder b = new AudioPlaybackCaptureConfiguration.Builder(projection)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME)
-                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build();
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN);
+        if (onlyOurs) // the sound of the video, not of the other apps
+            b.addMatchingUid(android.os.Process.myUid());
+        AudioPlaybackCaptureConfiguration what = b.build();
         AudioFormat format = new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(48000)
                 .setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build();
         int min = AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);

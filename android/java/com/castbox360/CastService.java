@@ -18,6 +18,7 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
@@ -33,13 +34,16 @@ import java.util.concurrent.TimeUnit;
 
 /** The cast itself. It keeps running while the user is in another app. */
 public final class CastService extends Service {
-    static final String STOP = "stop", RESULT = "result", DATA = "data", IP = "ip", SOUND = "sound";
+    static final String STOP = "stop", RESULT = "result", DATA = "data", IP = "ip", SOUND = "sound",
+            OPEN = "open", TOGGLE = "toggle", SEEK = "seek";
     // read by the screen of the app
-    static volatile boolean running;
+    static volatile boolean running, single; // single: one video instead of the whole phone
     static volatile int message, fps;
     static volatile float speed;
 
     private volatile boolean active;
+    private volatile Uri source;
+    private Player player; // main thread only
     private MediaProjection projection;
     private Link link;
     private HandlerThread events;
@@ -61,19 +65,33 @@ public final class CastService extends Service {
             finish(R.string.ended);
             return START_NOT_STICKY;
         }
-        if (running)
+        if (running) {
+            if (player != null && OPEN.equals(i.getAction()))
+                player.open(source = i.getData());
+            else if (player != null && TOGGLE.equals(i.getAction()))
+                player.toggle();
+            else if (player != null && SEEK.equals(i.getAction()))
+                player.seek(i.getIntExtra(SEEK, 10));
             return START_NOT_STICKY;
+        }
+        if (i.getAction() != null) { // a button of an old cast
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        source = i.getData();
+        single = source != null;
+        Intent data = i.getParcelableExtra(DATA);
         running = active = true;
         fps = 0;
         message = R.string.searching;
         if (Build.VERSION.SDK_INT >= 29)
-            startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            startForeground(1, notification(), data != null ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    : ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         else
             startForeground(1, notification());
         events = new HandlerThread("events");
         events.start();
-        Intent data = i.getParcelableExtra(DATA);
-        try {
+        if (data != null) try {
             projection = ((MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE)).getMediaProjection(i.getIntExtra(RESULT, Activity.RESULT_CANCELED), data);
             projection.registerCallback(new Ended(this), new Handler(events.getLooper()));
         } catch (RuntimeException e) {
@@ -81,7 +99,7 @@ public final class CastService extends Service {
             return START_NOT_STICKY;
         }
         String ip = i.getStringExtra(IP);
-        boolean sound = i.getBooleanExtra(SOUND, true) && Build.VERSION.SDK_INT >= 29;
+        boolean sound = data != null && i.getBooleanExtra(SOUND, true) && Build.VERSION.SDK_INT >= 29;
         new Thread(() -> cast(ip, sound), "cast").start();
         return START_NOT_STICKY;
     }
@@ -128,7 +146,7 @@ public final class CastService extends Service {
             if (ip == null || !active)
                 return;
             message = R.string.testing;
-            Link l = new Link(ip);
+            Link l = new Link(ip, single);
             synchronized (this) {
                 link = l;
             }
@@ -141,7 +159,7 @@ public final class CastService extends Service {
                 new Thread(() -> {
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
                     try {
-                        Sound.run(projection, l, this);
+                        Sound.run(projection, l, this, single);
                     } catch (IOException e) {
                         finish(R.string.lost);
                     } catch (RuntimeException e) { // refused by the phone: at least keep its own sound
@@ -182,8 +200,21 @@ public final class CastService extends Service {
         Display display = ((DisplayManager) getSystemService(DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
         DisplayMetrics m = new DisplayMetrics();
         ImageReader reader = reader(Encoder.WIDTH);
-        VirtualDisplay screen = projection.createVirtualDisplay("CastBox360", Encoder.WIDTH, Encoder.HEIGHT, 320,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, null);
+        VirtualDisplay screen = source == null
+                ? projection.createVirtualDisplay("CastBox360", Encoder.WIDTH, Encoder.HEIGHT, 320, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, null)
+                : ((DisplayManager) getSystemService(DISPLAY_SERVICE)).createVirtualDisplay("CastBox360", Encoder.WIDTH, Encoder.HEIGHT, 160, reader.getSurface(),
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+        if (source != null)
+            main.post(() -> {
+                try {
+                    player = new Player(this, screen.getDisplay());
+                    player.show();
+                    player.open(source);
+                } catch (RuntimeException e) { // no WebView on this phone...
+                    android.util.Log.w("CastBox360", "player", e);
+                    finish(R.string.bad_video);
+                }
+            });
         Image image = null;
         Framing framing = new Framing();
         long last = 0, cost = 0, lastFresh = 0, gap = 33000000;
@@ -215,7 +246,7 @@ public final class CastService extends Service {
                     encoder.target = l.budget(gap);
                 }
                 Image.Plane plane = image.getPlanes()[0];
-                if (next != null) {
+                if (next != null && source == null) {
                     display.getRealMetrics(m);
                     int width = framing.look(plane.getBuffer(), plane.getRowStride(), m.widthPixels, m.heightPixels, now);
                     if (width != reader.getWidth()) { // see Framing: the picture gets bigger or smaller on the TV
@@ -239,7 +270,13 @@ public final class CastService extends Service {
                     encoder.late = true;
             }
         } finally {
-            screen.release();
+            if (source != null)
+                main.post(() -> {
+                    closePlayer();
+                    screen.release();
+                });
+            else
+                screen.release();
             if (image != null)
                 image.close();
             reader.close();
@@ -274,8 +311,18 @@ public final class CastService extends Service {
         }
     }
 
+    private final Handler main = new Handler(android.os.Looper.getMainLooper());
+
+    private void closePlayer() {
+        if (player == null)
+            return;
+        player.close();
+        player.dismiss();
+        player = null;
+    }
+
     /** Can be called from any thread, several times. */
-    private void finish(int why) {
+    void finish(int why) {
         synchronized (this) {
             if (active) {
                 active = false;
@@ -291,6 +338,7 @@ public final class CastService extends Service {
     @Override
     public void onDestroy() {
         finish(R.string.ended);
+        closePlayer();
         unmute(this);
         if (projection != null)
             projection.stop();
@@ -303,10 +351,11 @@ public final class CastService extends Service {
         running = false;
     }
 
-    /** The phone screen may dim to save the battery, but it must not turn off: the TV shows what it shows. */
+    /** The phone screen may dim to save the battery, but it must not turn off: the TV shows what it shows. With a single video, it may. */
     @SuppressWarnings("deprecation")
     private void stayAwake() {
-        screenOn = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "castbox360:cast");
+        screenOn = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(
+                single ? PowerManager.PARTIAL_WAKE_LOCK : PowerManager.SCREEN_DIM_WAKE_LOCK, "castbox360:cast");
         screenOn.acquire(6 * 3600 * 1000L);
         wifi = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(
                 Build.VERSION.SDK_INT >= 34 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "castbox360");
