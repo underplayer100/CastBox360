@@ -1,4 +1,5 @@
 # Pushing a tag such as v4.1 creates the release: the Android app and the extension, with the matching part of CHANGELOG.md.
+# A tag such as v4.2-beta makes a pre-release: nobody is told to update, and the "latest" links do not change.
 name: release
 on:
   push:
@@ -18,12 +19,17 @@ jobs:
           cp -r extension/. CastBox360-extension/
           rm CastBox360-extension/build.py
           zip -qr out/CastBox360-extension.zip CastBox360-extension
-          awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="## ${version%%-*}" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
           test -s notes.md
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            printf '> **Beta**: H.264 works on a real console from the browser extension and the PC. In the Android app it has not been tried on a real phone yet. If it fails, choose **JPEG** in the app, and tell us in the issues.\n\n' | cat - notes.md > all.md
+            mv all.md notes.md
+          fi
           (cd out && sha256sum *) | sed 's/^/    /' > sums.txt
           printf '\nSHA-256:\n\n' >> notes.md
           cat sums.txt >> notes.md
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --title "CastBox360 ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "CastBox360 ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
