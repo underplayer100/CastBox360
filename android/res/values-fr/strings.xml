@@ -6,6 +6,7 @@
     <string name="stop">Arrêter</string>
     <string name="sound">Son sur la télé (le téléphone est muet pendant ce temps)</string>
     <string name="old_sound">Ta version d\'Android ne peut pas envoyer le son (il faut Android 10 ou plus) : il reste sur le téléphone.</string>
+    <string name="subtitles">Sous-titres sur la télé, quand la vidéo en a</string>
     <string name="tip">Tourne le téléphone à l\'horizontale pour remplir la télé.</string>
     <string name="address">Adresse de la Xbox (seulement si elle n\'est pas trouvée)</string>
     <string name="searching">Recherche de la Xbox…</string>

@@ -35,10 +35,11 @@ import java.util.concurrent.TimeUnit;
 /** The cast itself. It keeps running while the user is in another app. */
 public final class CastService extends Service {
     static final String STOP = "stop", RESULT = "result", DATA = "data", IP = "ip", SOUND = "sound",
-            OPEN = "open", TOGGLE = "toggle", SEEK = "seek";
+            OPEN = "open", TOGGLE = "toggle", SEEK = "seek", SUBTITLES = "subtitles";
     // read by the screen of the app
     static volatile boolean running, single; // single: one video instead of the whole phone
     static volatile int message, fps;
+    static volatile boolean subtitles; // chosen in the app
     static volatile float speed;
 
     private volatile boolean active;
@@ -72,6 +73,8 @@ public final class CastService extends Service {
                 player.toggle();
             else if (player != null && SEEK.equals(i.getAction()))
                 player.seek(i.getIntExtra(SEEK, 10));
+            else if (player != null && SUBTITLES.equals(i.getAction()))
+                player.subtitles();
             return START_NOT_STICKY;
         }
         if (i.getAction() != null) { // a button of an old cast

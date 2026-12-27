@@ -12,6 +12,20 @@
   only.textContent = '*, *::before, *::after { visibility: hidden !important } html, body { background: #000 !important }';
   const up = e => e.parentElement || (e.getRootNode().host || null);
   const player = location.pathname.startsWith('/embed/') || location.hostname === 'player.twitch.tv'; // already fills the page
+  // Subtitles: hidden in the players of the sites, or shown when the video has some
+  let subtitles = false, asked = 0;
+  const noText = document.createElement('style');
+  noText.textContent = '.ytp-caption-window-container, .caption-window { display: none !important } video::cue { color: transparent !important; background: transparent !important }';
+  const text = () => {
+    if (!subtitles) return noText.isConnected || document.head.append(noText);
+    noText.remove();
+    const p = document.getElementById('movie_player'); // YouTube
+    try {
+      if (p && p.toggleSubtitlesOn) return p.isSubtitlesOn() || ++asked % 4 || asked > 20 || p.toggleSubtitlesOn(); // some videos have none
+      const t = [...main.textTracks].filter(t => t.kind === 'subtitles' || t.kind === 'captions');
+      if (t.length && !t.some(t => t.mode === 'showing')) t[0].mode = 'showing';
+    } catch {}
+  };
   setInterval(() => {
     const v = all().filter(v => v.readyState || v.src).sort((a, b) => size(b) - size(a))[0];
     if (!v) {
@@ -23,6 +37,7 @@
       return;
     }
     main = v;
+    text();
     if (v.muted && !stopped) v.muted = false;
     if (v.volume < 1) v.volume = 1;
     if (v.paused && !v.ended && !stopped) v.play().catch(() => {});
@@ -37,6 +52,10 @@
   }, 500);
   window.castBox = {
     toggle() { if (!main) return; stopped = !main.paused; if (stopped) main.pause(); else main.play().catch(() => {}); },
-    seek(s) { if (main) try { main.currentTime += s; } catch {} },
+    subtitles(on) { subtitles = on; asked = 3; text(); },
+    seek(s) {
+      const p = document.getElementById('movie_player'); // YouTube ignores a change made on the video itself
+      if (main) try { if (p && p.seekTo) p.seekTo(Math.max(0, main.currentTime + s), true); else main.currentTime += s; } catch {}
+    },
   };
 })();

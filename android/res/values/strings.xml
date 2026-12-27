@@ -6,6 +6,7 @@
     <string name="stop">Stop</string>
     <string name="sound">Sound on the TV (the phone is silent meanwhile)</string>
     <string name="old_sound">Your Android version cannot send the sound (Android 10 or newer is needed): it stays on the phone.</string>
+    <string name="subtitles">Subtitles on the TV, when the video has some</string>
     <string name="tip">Turn the phone sideways to fill the TV.</string>
     <string name="address">Xbox address (only if it is not found)</string>
     <string name="searching">Looking for the Xbox…</string>

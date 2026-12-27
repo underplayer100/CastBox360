@@ -10,6 +10,9 @@ which is downloaded from its own GitHub release and checked. The result goes to 
 import ctypes, hashlib, os, pathlib, shutil, struct, subprocess, sys, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / 'pc'))
+from lang import say
+
 URL = 'https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix/releases/download/v0.3.3-hotfix/default.xex'
 SHA256 = '59d88da7ebfdfe317728f76df01f3e7e50c9b801b65880ae7d7183c18271375b'
 START, END = 0x820c0000, 0x820f0000     # game code of the base program, replaced by ours
@@ -21,12 +24,12 @@ NOP = 0x60000000
 def base_xex():
     path = HERE / 'base' / 'default.xex'
     if not path.exists():
-        print('downloading the base program...')
+        print(say('downloading the base program...', 'téléchargement du programme de base...'))
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(urllib.request.urlopen(URL, timeout=60).read())
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != SHA256:
-        sys.exit(f'{path} is not the expected version, delete it and try again')
+        sys.exit(f'{path} ' + say('is not the expected version, delete it and try again', "n'est pas la bonne version, supprime-le et recommence"))
     return data
 
 
@@ -147,7 +150,7 @@ def splash(path):
     for r in (40, 80, 120):
         d.arc((460 - r, 400 - r, 460 + r, 400 + r), 270, 360, fill=(250, 190, 60), width=10)
     d.text((640, 520), 'CastBox360', font=ImageFont.load_default(54), anchor='mm', fill='white')
-    d.text((640, 575), 'Waiting for your PC...', font=ImageFont.load_default(28), anchor='mm', fill=(190, 190, 210))
+    d.text((640, 575), say('Waiting for your PC or phone...', "En attente d'un PC ou d'un mobile..."), font=ImageFont.load_default(28), anchor='mm', fill=(190, 190, 210))
     im.save(path)
 
 
@@ -155,14 +158,14 @@ def copy_to_drive(folder):
     """Copies the program to Apps on a USB drive. Only adds files, never deletes or formats anything."""
     drives = [f'{c}:' for c in 'DEFGHIJKLMNOPQRSTUVWXYZ' if os.path.exists(f'{c}:/')]
     usb = [d for d in drives if ctypes.windll.kernel32.GetDriveTypeW(d + '\\') == 2 or os.path.isdir(d + '/Aurora')]
-    print('\nUSB drives found:', ', '.join(usb) or 'none')
-    letter = input('Letter of your Xbox drive (or just Enter to copy the folder yourself): ').strip(' :\\').upper()
+    print(say('\nUSB drives found:', '\nClés USB trouvées :'), ', '.join(usb) or say('none', 'aucune'))
+    letter = input(say('Letter of your Xbox drive (or just Enter to copy the folder yourself): ', 'Lettre de la clé de ta Xbox (ou juste Entrée pour copier le dossier toi-même) : ')).strip(' :\\').upper()
     if letter and f'{letter}:' in usb:
         target = pathlib.Path(f'{letter}:/Apps/{folder.name}')
         shutil.copytree(folder, target, dirs_exist_ok=True)
-        print(f'copied to {target}: plug the drive back into the Xbox and start Aurora')
+        print(say(f'copied to {target}: plug the drive back into the Xbox and start Aurora', f'copié dans {target} : rebranche la clé sur la Xbox et lance Aurora'))
     else:
-        print(f'copy this folder to the Apps folder of your Xbox drive:\n  {folder}')
+        print(say('copy this folder to the Apps folder of your Xbox drive:', 'copie ce dossier dans le dossier Apps de la clé de ta Xbox :') + f'\n  {folder}')
 
 
 if __name__ == '__main__':
@@ -172,6 +175,6 @@ if __name__ == '__main__':
     (out / 'default.xex').write_bytes(graft(base_xex(), code))
     (out / 'data.win').write_bytes(b'FORM\0\0\0\0')   # the base program wants a (here empty) game file
     splash(out / 'splash.png')
-    print('done:', out)
+    print(say('done:', 'terminé :'), out)
     if '--copy' in sys.argv:
         copy_to_drive(out)

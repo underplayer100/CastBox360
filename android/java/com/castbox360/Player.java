@@ -130,6 +130,11 @@ final class Player extends Presentation {
             video.start();
     }
 
+    void subtitles() {
+        if (web != null)
+            web.evaluateJavascript("window.castBox&&castBox.subtitles(" + CastService.subtitles + ")", null);
+    }
+
     void seek(int seconds) {
         if (web != null)
             web.evaluateJavascript("window.castBox&&castBox.seek(" + seconds + ")", null);
@@ -161,6 +166,7 @@ final class Player extends Presentation {
         @Override
         public void onPageFinished(WebView v, String url) {
             v.evaluateJavascript(player.script(), null);
+            player.subtitles();
         }
 
         @Override

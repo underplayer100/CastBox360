@@ -6,6 +6,7 @@
 import argparse, atexit, queue, struct, threading, time
 import cv2, numpy as np
 from castbox import Encoder, Lanes, WIDTH, HEIGHT, audio_message, check_update, find_xbox, frame_budget, network_test, to_pcm
+from lang import say
 
 
 def test_pattern():
@@ -77,7 +78,7 @@ class MutedSpeakers:
             ctypes.windll.kernel32.SetConsoleCtrlHandler(self.handler, 1)
             v.SetMute(1, None)
         except Exception as e:
-            print('PC speakers not muted:', e)
+            print(say('PC speakers not muted:', 'le son du PC reste allumé :'), e)
 
     def restore(self):
         if self.volume:
@@ -97,7 +98,7 @@ def main():
     check_update()
     ip = a.ip or find_xbox()
     link = Lanes(ip)
-    print('connected to', ip, '- press Ctrl+C to stop')
+    print(say('connected to', 'connecté à'), ip, say('- press Ctrl+C to stop', '- Ctrl+C pour arrêter'))
     net = network_test(link)
     enc, stop, frames = Encoder(a.quality, frame_budget(net, net['fps'])), threading.Event(), queue.Queue(1)
     link.send(b'DELA' + struct.pack('>I', a.delay or net['delay']))
@@ -112,7 +113,7 @@ def main():
         try:
             (beeps if a.test else pc_sound)(send_audio, stop)
         except Exception as e:
-            print('no sound:', e)
+            print(say('no sound:', 'pas de son :'), e)
 
     def video():
         due = time.perf_counter()
@@ -151,12 +152,12 @@ def main():
                 enc.late |= r == b'\3'
             now = time.time()
             if now - last >= 3:
-                print(f'{shown / (now - last):.0f} fps, {sent / (now - last) / 1e6:.1f} MB/s, quality {enc.quality}', flush=True)
+                print(f'{shown / (now - last):.0f}', say('fps,', 'images/s,'), f'{sent / (now - last) / 1e6:.1f}', say('MB/s, quality', 'Mo/s, qualité'), enc.quality, flush=True)
                 last, shown, sent = now, 0, 0
     except (OSError, queue.Empty, KeyboardInterrupt) as e:
-        print('stopped', e or '')
+        print(say('stopped', 'arrêté'), e or '')
     stop.set()
-    print(f'average {total / (time.time() - start):.1f} fps')
+    print(say('average', 'moyenne'), f'{total / (time.time() - start):.1f}', say('fps', 'images/s'))
 
 
 if __name__ == '__main__':

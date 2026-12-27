@@ -47,7 +47,7 @@ You can also start `Apps\CastBox360\default.xex` from the Aurora file manager.
 
 ## Use it
 
-Always start **CastBox360** on the Xbox first. The TV shows *Waiting for your PC...*
+Always start **CastBox360** on the Xbox first. The TV shows *Waiting for your PC or phone...*
 
 | I want to send... | Do this |
 | --- | --- |
@@ -62,24 +62,49 @@ While you cast, the PC is silent and the sound comes out of the TV, so there is 
 
 ## Android phone
 
-1. On the phone, open [CastBox360.apk](https://github.com/underplayer100/CastBox360/releases/latest/download/CastBox360.apk) and install it. Android warns you because the app does not come from the Play Store: allow your browser to install apps. The [source code](android) is here if you want to check it or build it yourself.
-2. Start **CastBox360** on the Xbox, with the phone on the same Wi-Fi.
-3. Then choose:
+### Install the app (once)
+
+1. On the phone, open [CastBox360.apk](https://github.com/underplayer100/CastBox360/releases/latest/download/CastBox360.apk).
+2. Android warns you because the app does not come from the Play Store: allow your browser to install apps, then tap **Install**. The [source code](android) is here if you want to check it or build it yourself.
+
+Before each cast, start **CastBox360** on the Xbox and check that the phone is on the same Wi-Fi.
+
+### Cast a YouTube video
+
+1. Open the video in the YouTube app.
+2. Tap **Share**, under the video. Do not use the TV icon of YouTube: it cannot see the Xbox.
+3. Choose **CastBox360** in the list. If it is not there, swipe to the end and tap **More**.
+4. Accept the permissions, then tap **Start now** when Android talks about capturing the screen. It is only used for the sound: your phone screen is not sent.
+
+The video starts on the TV and the phone is free: you can open another app.
+
+### Cast a Twitch channel
+
+The same way: open a channel that is **live**, tap **Share**, then **CastBox360**. Only the video is shown, without the chat.
+
+### Cast something else
 
 | I want to send... | Do this |
 | --- | --- |
-| a YouTube video, a Twitch channel, a video from a web page | in that app or browser, press **Share**, then **CastBox360** |
-| a video of the phone | in the app, **Choose a video of the phone** |
-| the whole phone | in the app, **Cast the whole phone**, then turn the phone sideways to fill the TV |
+| a video from a web page | in the browser, **Share**, then **CastBox360** |
+| a video stored on the phone | in the app, **Choose a video of the phone** |
+| the whole phone: photos, games, any app | in the app, **Cast the whole phone**, then turn the phone sideways to fill the TV |
 
-With a single video, only the video goes to the TV. The phone can do something else, and the app has pause and 10-second jump buttons. The site plays in its own official player, without your account: private or paid videos do not work.
+### During the cast
 
-Android asks for a "screen capture" permission each time: it is also needed for the sound.
+Open the CastBox360 app to control the video:
 
-- **Sound**: it needs Android 10 or newer, and the phone is silent meanwhile. Android calls this permission "record audio", but the microphone is never opened. On older phones the sound stays on the phone. A few apps do not let others capture their sound.
-- **Full screen videos**: the black bars on the sides of long phones are removed by themselves.
-- When you cast the whole phone, everything visible is on the TV, **notifications included**. Turn on "Do not disturb" if you want privacy.
-- To stop: the app, its notification, or **B** on the controller.
+- **Pause / play**, **-10 s** and **+10 s**
+- **Subtitles on the TV**: off by default. Tick the box to show them, at any time
+- to change the video, share another one: it replaces the first
+- to stop: **Stop** in the app, its notification, or **B** on the controller
+
+### Good to know
+
+- YouTube, Twitch and the web pages play in their own official player, without your account: private, paid or age-restricted videos may not work.
+- **Sound** needs Android 10 or newer, and the phone is silent meanwhile. Android calls this permission "record audio", but the microphone is never opened. On older phones the sound stays on the phone. A few apps do not let others capture their sound.
+- When you cast the whole phone, everything visible is on the TV, **notifications included**. Turn on "Do not disturb" if you want privacy. The black bars on the sides of long phones are removed by themselves.
+- The app is in English or French, like your phone. The extension and the PC tools do the same.
 
 ## Set your console to 1080p
 

@@ -24,6 +24,8 @@
         </LinearLayout>
         <CheckBox android:id="@+id/sound" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:textSize="16sp" android:text="@string/sound" />
+        <CheckBox android:id="@+id/subtitles" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:textSize="16sp" android:text="@string/subtitles" />
         <TextView style="@style/Text" android:text="@string/tip" />
         <EditText android:id="@+id/address" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="16dp" android:minHeight="48dp" android:hint="@string/address" android:inputType="phone"

@@ -2,6 +2,7 @@
 import socket, struct, threading, time, urllib.request, json
 from concurrent.futures import ThreadPoolExecutor
 import cv2, numpy as np
+from lang import say
 
 VERSION = '1.1'
 PORT = 7360
@@ -26,7 +27,7 @@ def check_update():
             with urllib.request.urlopen('https://raw.githubusercontent.com/underplayer100/CastBox360/main/version.json', timeout=4) as r:
                 latest = str(json.load(r)['pc'])
             if [int(n) for n in latest.split('.')] > [int(n) for n in VERSION.split('.')]:
-                print(f'new version {latest} available: https://github.com/underplayer100/CastBox360#update', flush=True)
+                print(say('new version {} available:', 'nouvelle version {} disponible :').format(latest), 'https://github.com/underplayer100/CastBox360#update', flush=True)
         except Exception:
             pass
     threading.Thread(target=look, daemon=True).start()
@@ -108,9 +109,12 @@ def network_test(link):
     level = 'excellent' if speed > 5e6 else 'good' if speed > 2.5e6 else 'limited' if speed > 1.2e6 else 'slow'
     # only what moves is sent, so 60 fps already works well from 2 MB/s
     net = dict(speed=speed, fps=60 if speed > 2e6 else 30, delay=int(min(400, max(80, 60 + 3000 * worst))))
-    print(f'network: {level} ({speed / 1e6:.1f} MB/s, up to {worst * 1000:.0f} ms) -> {net["fps"]} fps, {net["delay"]} ms buffer', flush=True)
+    words = dict(excellent='excellent', good='bon', limited='limité', slow='lent')
+    print(say(f'network: {level} ({speed / 1e6:.1f} MB/s, up to {worst * 1000:.0f} ms) -> {net["fps"]} fps, {net["delay"]} ms buffer',
+              f'réseau : {words[level]} ({speed / 1e6:.1f} Mo/s, {worst * 1000:.0f} ms au pire) -> {net["fps"]} images/s, réserve de {net["delay"]} ms'), flush=True)
     if speed < 2.5e6:
-        print('tip: plug the console or the PC into the router with a cable, or move closer to the Wi-Fi')
+        print(say('tip: plug the console or the PC into the router with a cable, or move closer to the Wi-Fi',
+                  'conseil : branche la console ou le PC à la box avec un câble, ou rapproche-toi du Wi-Fi'))
     return net
 
 

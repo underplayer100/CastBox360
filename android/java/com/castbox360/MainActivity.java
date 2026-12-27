@@ -59,6 +59,14 @@ public final class MainActivity extends Activity {
             sound.setEnabled(false);
             sound.setText(R.string.old_sound);
         }
+        CheckBox subtitles = (CheckBox) findViewById(R.id.subtitles);
+        subtitles.setChecked(CastService.subtitles = getPreferences(MODE_PRIVATE).getBoolean("subtitles", false));
+        subtitles.setOnCheckedChangeListener((v, on) -> {
+            CastService.subtitles = on;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("subtitles", on).apply();
+            if (CastService.running && CastService.single)
+                order(CastService.SUBTITLES, 0);
+        });
         address.setText(getPreferences(MODE_PRIVATE).getString("address", ""));
         cast.setOnClickListener(v -> {
             if (CastService.running)

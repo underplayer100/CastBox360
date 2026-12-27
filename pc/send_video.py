@@ -8,6 +8,7 @@ The PC converts in the background and displays nothing.
 import argparse, struct, threading, time
 import av, numpy as np
 from castbox import Encoder, Lanes, WIDTH, HEIGHT, audio_message, check_update, find_xbox, frame_budget, network_test, supports_1080p
+from lang import say
 
 
 def fit(frame, size):
@@ -25,18 +26,19 @@ def fit(frame, size):
 
 def play(source, ip, lead=3000, hd=False):
     if hd and not supports_1080p(ip):
-        hd = print("the CastBox360 on your console is too old for 1080p, using 720p: install it again to update it")
+        hd = print(say('the CastBox360 on your console is too old for 1080p, using 720p: install it again to update it',
+                       'le CastBox360 de ta console est trop ancien pour le 1080p, je passe en 720p : réinstalle-le pour le mettre à jour'))
     media = av.open(source)
     v = media.streams.video[0]
     v.codec_context.thread_type = 'AUTO'
     a = media.streams.audio[0] if media.streams.audio else None
     fps = float(v.average_rate or 30)
-    print(f'{fps:.0f} fps, {(media.duration or 0) / 1e6:.0f} s')
+    print(f'{fps:.0f}', say('fps,', 'images/s,'), f'{(media.duration or 0) / 1e6:.0f} s')
     link, state = Lanes(ip), dict(late=0, closed=False)
     net = network_test(link)
     link.send(b'FILM' + struct.pack('>I', lead))
     if hd and net['speed'] < 2.8e6:
-        hd = print('this network is too slow for 1080p, using 720p')
+        hd = print(say('this network is too slow for 1080p, using 720p', 'le réseau est trop lent pour le 1080p, je passe en 720p'))
     size = (1920, 1080) if hd else (WIDTH, HEIGHT)
     half = fps > 45 and (hd or net['fps'] < 60)     # drop to half the frames in 1080p or on a limited network
     rate = fps / 2 if half else fps
@@ -73,7 +75,7 @@ def play(source, ip, lead=3000, hd=False):
                 if fps > 45 and not half and state['late'] > 12:
                     half = True
                     enc.target *= 2
-                    print('too heavy for 60 fps, switching to a steady 30')
+                    print(say('too heavy for 60 fps, switching to a steady 30', 'trop lourd pour 60 images/s, je passe à 30'))
                 index += 1
                 if half and index % 2:
                     continue
@@ -92,13 +94,13 @@ def play(source, ip, lead=3000, hd=False):
             now = time.time()
             if now - last > 3 and started:
                 last = now
-                print(f'{pos:.0f} s sent, {pos - max(0, now - started - lead / 1000):.0f} s ahead, quality {enc.quality}', flush=True)
+                print(f'{pos:.0f} s', say('sent,', 'envoyées,'), f'{pos - max(0, now - started - lead / 1000):.0f} s', say('ahead, quality', "d'avance, qualité"), enc.quality, flush=True)
         end = started + lead / 1000 + pos + .5
-        print(f'fully buffered, {max(0, end - time.time()):.0f} s left to play')
+        print(say('fully buffered, {:.0f} s left to play', 'tout est envoyé, encore {:.0f} s à regarder').format(max(0, end - time.time())))
         while time.time() < end and not state['closed']:
             time.sleep(.2)
     except (OSError, KeyboardInterrupt) as e:
-        print('stopped', e or '')
+        print(say('stopped', 'arrêté'), e or '')
     link.close()
 
 
@@ -109,5 +111,5 @@ if __name__ == '__main__':
     p.add_argument('--ip', help='console address (found automatically by default)')
     args = p.parse_args()
     check_update()
-    source = args.source or input('Drop a video here, or paste a direct link (mp4, webm...): ').strip('" ')
+    source = args.source or input(say('Drop a video here, or paste a direct link (mp4, webm...): ', 'Glisse une vidéo ici, ou colle un lien direct (mp4, webm...) : ')).strip('" ')
     play(source, args.ip or find_xbox(), hd=args.hd)
