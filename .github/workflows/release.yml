@@ -1,0 +1,29 @@
+# Pushing a tag such as v4.1 creates the release: the Android app and the extension, with the matching part of CHANGELOG.md.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the files
+        run: |
+          mkdir out
+          cp android/CastBox360.apk out/
+          mkdir CastBox360-extension
+          cp -r extension/. CastBox360-extension/
+          rm CastBox360-extension/build.py
+          zip -qr out/CastBox360-extension.zip CastBox360-extension
+          awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          (cd out && sha256sum *) | sed 's/^/    /' > sums.txt
+          printf '\nSHA-256:\n\n' >> notes.md
+          cat sums.txt >> notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "CastBox360 ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

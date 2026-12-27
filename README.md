@@ -43,7 +43,7 @@ You can also start `Apps\CastBox360\default.xex` from the Aurora file manager.
 ### Browser extension (optional)
 
 1. Open `opera://extensions` (or `chrome://extensions`, `edge://extensions`) and turn on **Developer mode**.
-2. Click **Load unpacked** and choose the folder `extension`.
+2. Click **Load unpacked** and choose the folder `extension` (it is also alone in [CastBox360-extension.zip](https://github.com/underplayer100/CastBox360/releases/latest/download/CastBox360-extension.zip)).
 
 ## Use it
 
@@ -62,7 +62,7 @@ While you cast, the PC is silent and the sound comes out of the TV, so there is 
 
 ## Android phone
 
-1. On the phone, open [CastBox360.apk](https://github.com/underplayer100/CastBox360/raw/main/android/CastBox360.apk) and install it. Android warns you because the app does not come from the Play Store: allow your browser to install apps. The [source code](android) is here if you want to check it or build it yourself.
+1. On the phone, open [CastBox360.apk](https://github.com/underplayer100/CastBox360/releases/latest/download/CastBox360.apk) and install it. Android warns you because the app does not come from the Play Store: allow your browser to install apps. The [source code](android) is here if you want to check it or build it yourself.
 2. Start **CastBox360** on the Xbox, with the phone on the same Wi-Fi.
 3. Then choose:
 
@@ -118,10 +118,10 @@ When a cast starts, a short test measures your network and chooses the frame rat
 
 ## Update
 
-The extension, the app and the PC tools look at [version.json](version.json) here, on GitHub (once a day for the extension and the app), and tell you when a new version is out. Nothing else is sent.
+The extension, the app and the PC tools look at [version.json](version.json) here, on GitHub (once a day for the extension and the app), and tell you when a new version is out. Nothing else is sent. What changed is in the [changelog](CHANGELOG.md).
 
 - **Extension**: download the project again, replace the `extension` folder, then press the reload arrow of CastBox360 on the extensions page.
-- **Android**: install the new [CastBox360.apk](https://github.com/underplayer100/CastBox360/raw/main/android/CastBox360.apk) over the old one.
+- **Android**: install the new [CastBox360.apk](https://github.com/underplayer100/CastBox360/releases/latest/download/CastBox360.apk) over the old one.
 - **PC tools and Xbox program**: download the project again, run `Install.bat`, and copy `xbox\CastBox360` over the old folder. The app and the extension also work with an older Xbox program, but more slowly.
 
 ## Problems
@@ -148,9 +148,16 @@ Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/C
 
 ## Credits
 
-- [Butterscotch 360 Refresh Hotfix](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix) by David2dev-svg, and the projects it comes from ([flaf1x](https://github.com/flaf1x/Butterscotch360-Refresh), [ceilingtilefan](https://github.com/ceilingtilefan/Butterscotch-360), [ButterscotchRunner](https://github.com/ButterscotchRunner/Butterscotch))
-- the first version of the JPEG decoder used the inverse DCT of [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain)
-- written with the help of Claude Code
+CastBox360 is made by [underplayer100](https://github.com/underplayer100), written with the help of [Claude Code](https://claude.com/claude-code). It would not exist without the work of these people:
+
+- **The base of the Xbox program**: [Butterscotch 360 Refresh Hotfix](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix) by David2dev-svg, and the projects it comes from ([flaf1x](https://github.com/flaf1x/Butterscotch360-Refresh), [ceilingtilefan](https://github.com/ceilingtilefan/Butterscotch-360), [ButterscotchRunner](https://github.com/ButterscotchRunner/Butterscotch)).
+- **Running homebrew**: [BadUpdate](https://github.com/grimdoomer/Xbox360BadUpdate) by grimdoomer, the exploit this project was developed with.
+- **Knowing the processor**: the [Xenia](https://github.com/xenia-project/xenia) emulator, whose source code shows which vector instructions the console has.
+- **The JPEG decoder**: its first version used the inverse DCT of [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain). The current one uses the fast DCT of Arai, Agui and Nakajima (AAN).
+- **H.264 on the console**: [HG-ERIK](https://github.com/HG-ERIK/Xbox360-GPU-Video-Decoding) documented the hidden decoder, a good base for a future version.
+- **Tools**: [Zig](https://ziglang.org) compiles the C code for the console, the phone and the browser. The PC tools use [OpenCV](https://opencv.org), [NumPy](https://numpy.org) and [PyAV](https://github.com/PyAV-Org/PyAV).
+
+YouTube, Twitch, Xbox and the other names belong to their owners. This project is not affiliated with them.
 
 ## License
 
