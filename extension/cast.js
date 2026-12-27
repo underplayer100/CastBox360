@@ -15,6 +15,7 @@ async function run({ streamId, ip, shape, view: v, size }) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: source }, video: { mandatory: { ...source, maxWidth: width, maxHeight: Math.round(width * 9 / 32) * 2, maxFrameRate: 30 } } });
   const track = stream.getVideoTracks()[0], end = () => { stream.getTracks().forEach(t => t.stop()); setTimeout(() => window.close(), 300); };
   const x = new XboxSender(ip, end, hd);
+  x.pieces = !!info && info.cast >= 5;
   let level;
   try { await x.open; if (info && info.cast >= 4) await x.join(3); level = await x.adapt(!!shape, info && info.cast >= 3); } catch (e) { x.ws.close(); end(); throw e; }
   // 720p after all: Chrome makes the picture smaller by itself, much faster than we would

@@ -300,8 +300,8 @@ static i32 answer_http(State *E, u32 *io, u32 first) {
     Audio *S = E->S;
     char req[2000], rep[900], inf[600];
     *(u32 *)req = first;
-    char *z = put_str(inf, "{\"cast\":"); // 4 or more: 1080p
-    z = put_num(z, E->can_hd ? 4 : 3);
+    char *z = put_str(inf, "{\"cast\":"); // 4 or more: 1080p, 5: messages can be cut in pieces
+    z = put_num(z, E->can_hd ? 5 : 3);
     z = put_str(z, ",\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\",\"output\":\"");
     z = put_num(z, E->out_w);
     z = put_str(z, "x");
@@ -351,6 +351,7 @@ static void network_main(State *E) {
         for (u32 i = 0; i < LANES; i++) {
             ios[i][0] = F[RECV];
             fs[i].io = ios[i];
+            fs[i].next = &fs[i];
             fs[i].ws = 0;
             fs[i].left = fs[i].mi = 0;
         }
@@ -389,18 +390,19 @@ static void network_main(State *E) {
         u32 first = 1, lane_count = 1, lane = 0;
         BARRIER;
         for (;;) {
-            fx = &fs[lane++ % lane_count]; // whole messages arrive in turn on the parallel connections
+            if (!fx->ws)
+                fx = &fs[lane++ % lane_count]; // raw TCP: whole messages arrive in turn on the parallel connections
             // messages: see docs/PROTOCOL.md
-            if (!have_tag && !stream_read(fx, (u8 *)e, 4))
+            if (!have_tag && !stream_read(&fx, (u8 *)e, 4))
                 break;
             have_tag = 0;
             if (e[0] == TAG('T', 'E', 'S', 'T')) { // speed test: read and drop m bytes, then answer
                 u32 m, ok2 = 1;
-                if (!stream_read(fx, (u8 *)&m, 4) || m > 0x400000)
+                if (!stream_read(&fx, (u8 *)&m, 4) || m > 0x400000)
                     break;
                 while (m && ok2) {
                     u32 g = m < MAX_FRAME ? m : MAX_FRAME;
-                    ok2 = stream_read(fx, (u8 *)buf, g);
+                    ok2 = stream_read(&fx, (u8 *)buf, g);
                     m -= g;
                 }
                 u8 echo[3] = {0x82, 1, 8};
@@ -410,7 +412,7 @@ static void network_main(State *E) {
             }
             if (e[0] == TAG('S', 'O', 'N', 'S')) {
                 u32 n;
-                if (!stream_read(fx, (u8 *)&n, 4) || n & 3 || n > 65536)
+                if (!stream_read(&fx, (u8 *)&n, 4) || n & 3 || n > 65536)
                     break;
                 n >>= 2;
                 while (S->w + n - S->r > RING && S->movie && !E->stop)
@@ -419,7 +421,7 @@ static void network_main(State *E) {
                     u32 o = S->w & (RING - 1), g = RING - o;
                     if (g > n)
                         g = n;
-                    if (!stream_read(fx, (u8 *)&S->a[o * 2], g * 4))
+                    if (!stream_read(&fx, (u8 *)&S->a[o * 2], g * 4))
                         break;
                     BARRIER;
                     S->w += g;
@@ -431,7 +433,7 @@ static void network_main(State *E) {
             }
             if (e[0] == TAG('V', 'O', 'I', 'E')) {
                 u32 m;
-                if (!stream_read(fx, (u8 *)&m, 4) || m < 1 || m > LANES || lane_count > 1)
+                if (!stream_read(&fx, (u8 *)&m, 4) || m < 1 || m > LANES || lane_count > 1)
                     break;
                 u32 tries = 0;
                 while (lane_count < m && tries++ < 150) {
@@ -461,13 +463,16 @@ static void network_main(State *E) {
                 lane = 0;
                 if (lane_count < m)
                     break;
+                for (u32 i = 0; i < m; i++)
+                    fs[i].next = &fs[(i + 1) % m];
+                fx = fs;
                 u8 ok1[3] = {0x82, 1, 9};
                 call_fn(F[SEND], 1, c, (u32)ok1 + (fx->ws ? 0 : 2), fx->ws ? 3 : 1, 0, 0);
                 continue;
             }
             if (e[0] == TAG('D', 'E', 'L', 'A') || e[0] == TAG('F', 'I', 'L', 'M')) {
                 u32 m;
-                if (!stream_read(fx, (u8 *)&m, 4) || m < 40 || m > 8000)
+                if (!stream_read(&fx, (u8 *)&m, 4) || m < 40 || m > 8000)
                     break;
                 if (e[0] == TAG('F', 'I', 'L', 'M'))
                     S->movie = 1;
@@ -475,7 +480,7 @@ static void network_main(State *E) {
                 S->target = m * 48;
                 continue;
             }
-            if ((e[0] != TAG('C', 'A', 'S', '2') && e[0] != TAG('C', 'A', 'S', '4')) || !stream_read(fx, (u8 *)(e + 1), sizeof e - 4))
+            if ((e[0] != TAG('C', 'A', 'S', '2') && e[0] != TAG('C', 'A', 'S', '4')) || !stream_read(&fx, (u8 *)(e + 1), sizeof e - 4))
                 break;
             u32 tot = 0, ok = 1;
             for (i32 i = 0; i < STRIPS; i++) {
@@ -502,7 +507,7 @@ static void network_main(State *E) {
             q->g = e[0] == TAG('C', 'A', 'S', '4') ? 3 : 1;
             for (i32 i = 0; i < STRIPS; i++) {
                 q->n[i] = e[4 + i];
-                if (e[4 + i] && !stream_read(fx, (u8 *)a, e[4 + i])) {
+                if (e[4 + i] && !stream_read(&fx, (u8 *)a, e[4 + i])) {
                     ok = 0;
                     break;
                 }

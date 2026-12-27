@@ -1,6 +1,7 @@
 // web.h - tiny HTTP (console discovery) and WebSocket server, no global variables.
 // READ(ctx,buf,n) reads exactly n bytes, 0 if disconnected.
-typedef struct {
+typedef struct Stream {
+    struct Stream *next; // where the WebSocket message after this one arrives (itself with a single connection)
     void *io;
     i32 ws;
     u32 left;
@@ -126,7 +127,9 @@ static i32 handshake(void *io, char *r, char *o, const char *info) {
     put_str(p, info);
     return 0;
 }
-static i32 stream_read(Stream *f, u8 *d, u32 n) {
+// Reads n bytes. WebSocket messages arrive in turn on the parallel connections: at the end of each one, *pf moves to the next.
+static i32 stream_read(Stream **pf, u8 *d, u32 n) {
+    Stream *f = *pf;
     if (!f->ws)
         return READ(f->io, d, n);
     while (n) {
@@ -173,6 +176,8 @@ static i32 stream_read(Stream *f, u8 *d, u32 n) {
         d += g;
         n -= g;
         f->left -= g;
+        if (!f->left)
+            *pf = f = f->next;
     }
     return 1;
 }
