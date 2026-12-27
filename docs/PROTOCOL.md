@@ -45,7 +45,7 @@ The H.264 decoder is a second program, `h264.xex`, on the same port. To use it:
 
 1. Send `H264` to the normal program, then ask for the status until `mode` is `h264`.
 2. Connect again (raw TCP or WebSocket) and send `H264`.
-3. Send a live **Matroska** file on this single connection, cut as you like: H.264 (`V_MPEG4/ISO/AVC`, up to 1920x1080, 30 fps) and 48 kHz stereo 16-bit little-endian sound (`A_PCM/INT/LIT`). Segment of unknown size, one block per cluster.
+3. Send a live **Matroska** file on this single connection, cut as you like: H.264 (`V_MPEG4/ISO/AVC`, up to 1280x720 at 60 fps or 1920x1080 at 30 fps) and 48 kHz stereo 16-bit little-endian sound (`A_PCM/INT/LIT`). Segment of unknown size, one block per cluster.
 4. Close the connection: the console goes back to the normal program.
 
 The console follows the clock of the **sound**, so there must always be some, even silent, and the pictures must be stamped with the same clock. Send the first 0.3 to 1 second at once: this is the reserve that hides the dips of the network. There are no answers.

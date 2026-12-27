@@ -94,7 +94,8 @@ def cast_h264(ip, a):
     """The graphics chip of the console decodes the picture: finer and lighter for the network, but it arrives a bit later."""
     from h264 import Film
     size = (1920, 1080) if a.hd else (WIDTH, HEIGHT)
-    film, stop = Film(ip, size, 10_000_000 if a.hd else 6_000_000), threading.Event()
+    fps = 30 if a.hd else 60            # what the graphics chip of the console can follow
+    film, stop = Film(ip, size, fps, 10_000_000 if a.hd else 8_000_000), threading.Event()
     print(say('connected to', 'connecté à'), ip, f'H.264 {size[1]}p ({film.name})', say('- press Ctrl+C to stop', '- Ctrl+C pour arrêter'), flush=True)
 
     def audio():
@@ -110,7 +111,7 @@ def cast_h264(ip, a):
     start = last = due = time.perf_counter()
     count = shown = sent = 0
     try:
-        for im in test_pattern(size) if a.test else screen(size, 30):
+        for im in test_pattern(size) if a.test else screen(size, fps):
             film.picture(im)
             count += 1
             shown += 1
@@ -120,7 +121,7 @@ def cast_h264(ip, a):
             if now - last >= 3:
                 print(f'{shown / (now - last):.0f}', say('fps,', 'images/s,'), f'{(film.bytes - sent) / (now - last) / 1e6:.1f}', say('MB/s', 'Mo/s'), flush=True)
                 last, shown, sent = now, 0, film.bytes
-            due = max(due + 1 / 30, now - .05)
+            due = max(due + 1 / fps, now - .05)
             time.sleep(max(0, due - now))
     except (OSError, KeyboardInterrupt) as e:
         print(say('stopped', 'arrêté'), e or '')

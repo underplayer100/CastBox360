@@ -6,6 +6,7 @@
 
 - **H.264**: the PC or the phone compresses the video with its own video chip, and the graphics chip of the Xbox decodes it. The picture is finer, and a 1080p cast needs about 1 MB/s instead of 3.
 - You choose the **encoding** in the extension, in the Android app and when you cast the PC screen: **Automatic**, **H.264** or **JPEG**. Automatic uses H.264 for a video, and JPEG for a tab, a phone or a PC screen because it arrives sooner.
+- Up to **60 fps** in 720p with H.264, when the video or the app has them. 1080p stays at 30 fps: the console cannot decode more.
 - The PC screen can be sent in 1080p, with H.264.
 
 **Good to know**

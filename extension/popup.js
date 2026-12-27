@@ -11,11 +11,17 @@ function addConsole(x) {
   say('');
 }
 
+// asks a few times: the console needs some seconds to come back after an H.264 cast
+async function lastConsole(ip) {
+  for (let i = 0; ip && i < 4; i++) { const x = await probeXbox(ip); if (x) return x; await wait(1500); }
+  return null;
+}
+
 async function search() {
   $('search').disabled = true;
   $('list').replaceChildren();
   say(msg('searching'));
-  const { ip } = await chrome.storage.local.get('ip'), known = ip && (await probeXbox(ip) || (await wait(2500), await probeXbox(ip))); // twice: it needs a few seconds after an H.264 cast
+  const { ip } = await chrome.storage.local.get('ip'), known = await lastConsole(ip);
   if (known) addConsole(known);
   else {
     const last = ip ? ip.replace(/\d+$/, '') : null;

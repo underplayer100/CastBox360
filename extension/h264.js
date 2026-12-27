@@ -59,7 +59,8 @@ class H264Sender {
   constructor(ip, onEnd, hd, delay) {
     this.ip = ip; this.onEnd = onEnd; this.hd = hd; this.delay = delay;
     [this.width, this.height] = hd ? [1920, 1080] : [1280, 720];
-    this.limit = this.most = hd ? 14e6 : 8e6; this.bitrate = hd ? 9e6 : 5e6;
+    this.fps = hd ? 30 : 60; // what the graphics chip of the console can follow
+    this.limit = this.most = hd ? 14e6 : 10e6; this.bitrate = hd ? 9e6 : 7e6;
     this.shown = this.skipped = this.bytes = this.samples = this.repairs = 0;
     this.held = []; this.lastChange = 0; this.lag = 0;
   }
@@ -76,7 +77,7 @@ class H264Sender {
     this.timer = setInterval(() => this.fillSilence(), 100);
   }
   config(hardware) {
-    return { codec: this.hd ? 'avc1.640028' : 'avc1.64001f', width: this.width, height: this.height, bitrate: Math.round(this.bitrate), framerate: 30, latencyMode: 'realtime', hardwareAcceleration: hardware, avc: { format: 'annexb' } };
+    return { codec: this.hd ? 'avc1.640028' : 'avc1.640020', width: this.width, height: this.height, bitrate: Math.round(this.bitrate), framerate: this.fps, latencyMode: 'realtime', hardwareAcceleration: hardware, avc: { format: 'annexb' } };
   }
   // the graphics chip if this computer has one that can do it, else the processor
   async chooseEncoder() {
@@ -128,7 +129,7 @@ class H264Sender {
       const sps = parts.find(p => (p[0] & 31) === 7), pps = parts.find(p => (p[0] & 31) === 8);
       if (!sps || !pps) return;
       this.header = true;
-      this.send(matroskaHeader(this.width, this.height, 30, sps, pps));
+      this.send(matroskaHeader(this.width, this.height, this.fps, sps, pps));
       this.queued && this.queued.forEach(q => this.send(q)); this.queued = null;
     }
     this.send(matroskaBlock(1, Math.round(c.timestamp / 1000), c.type === 'key', bytes(...parts.flatMap(p => [big(p.length, 4), p]))));
@@ -159,6 +160,7 @@ class H264Sender {
   }
   // follows the network: fewer bytes when they queue, a bit more when all is well
   adapt(now) {
+    if (now - this.t0 < this.delay + 2500) return; // the reserve that leaves at once always queues
     const second = this.bitrate / 8, full = !this.held && this.waiting > second * 0.6, calm = this.waiting < second * 0.1;
     if (!calm) this.lastBusy = now;
     let to = 0;

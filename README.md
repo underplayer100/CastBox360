@@ -137,7 +137,7 @@ You can choose how the picture is sent, in the extension, in the app and when yo
 | Encoding | Good for | Good to know |
 | --- | --- | --- |
 | **Automatic** | everybody | H.264 for a video, JPEG for a tab, a phone or a PC screen |
-| **H.264** | films, videos, slow Wi-Fi | finer picture, 3 times less network. 30 fps, and the TV is 0.5 to 2 seconds late |
+| **H.264** | films, videos, slow Wi-Fi | finer picture, 3 times less network. Up to 60 fps in 720p and 30 in 1080p, and the TV is 0.5 to 2 seconds late |
 | **JPEG** | games, using the PC on the TV | the shortest delay, up to 60 fps |
 
 With H.264 the TV shows another screen for about 3 seconds at the start: the console is starting its video decoder. It goes back to CastBox360 by itself at the end.

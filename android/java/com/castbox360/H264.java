@@ -13,13 +13,13 @@ import java.nio.ByteBuffer;
 
 /** H.264 cast: the video chip of the phone compresses the picture, the graphics chip of the console decodes it. */
 final class H264 {
-    private static final int FPS = 30;
     private static final byte[] SILENCE = new byte[3840]; // 20 ms
     final Surface surface; // what is drawn here goes to the TV
     private final MediaCodec encoder;
     private final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
     private final Socket socket;
     private final long delay, start; // milliseconds
+    private final int fps;
     private int bitrate;
     private final int most;
     private boolean header;
@@ -30,15 +30,16 @@ final class H264 {
     H264(String ip, float speed, int delay) throws IOException {
         this.delay = delay;
         most = (int) Math.max(1.5e6f, Math.min(8e6f, speed * 8e6f * .7f));
-        bitrate = Math.min(most, 5000000);
+        MediaCodec c = MediaCodec.createEncoderByType("video/avc");
+        fps = speed > 1 && fast(c) ? 60 : 30;
+        bitrate = Math.min(most, fps == 60 ? 6500000 : 5000000);
         MediaFormat f = MediaFormat.createVideoFormat("video/avc", Encoder.WIDTH, Encoder.HEIGHT);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
-        f.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
+        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10);
-        f.setFloat("max-fps-to-encoder", FPS);
+        f.setFloat("max-fps-to-encoder", fps);
         f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100000); // a still picture must go on
-        MediaCodec c = MediaCodec.createEncoderByType("video/avc");
         Surface s = null;
         Socket k = null;
         try {
@@ -60,6 +61,15 @@ final class H264 {
         socket = k;
         start = now();
         since = calmSince = start;
+    }
+
+    /** Can the video chip of this phone follow 60 pictures per second? */
+    private static boolean fast(MediaCodec c) {
+        try {
+            return c.getCodecInfo().getCapabilitiesForType("video/avc").getVideoCapabilities().areSizeAndRateSupported(Encoder.WIDTH, Encoder.HEIGHT, 60);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private static long now() {
@@ -85,7 +95,7 @@ final class H264 {
             synchronized (this) {
                 byte[] sound = held.toByteArray(); // the sound may have started before
                 held.reset();
-                held.write(Matroska.header(Encoder.WIDTH, Encoder.HEIGHT, FPS, sps, pps));
+                held.write(Matroska.header(Encoder.WIDTH, Encoder.HEIGHT, fps, sps, pps));
                 held.write(sound);
                 header = true;
             }

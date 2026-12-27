@@ -17,7 +17,7 @@ async function run({ streamId, ip, shape, view: v, size, codec }) {
   const hd = size === '1080' && !!info && info.cast >= 4;
   const width = Math.min(hd ? 2560 : 1920, Math.round((hd ? 1920 : 1280) * Math.max(1, (v || 16 / 9) / (shape || v || 16 / 9)) / 2) * 2);
   const source = { chromeMediaSource: 'tab', chromeMediaSourceId: streamId };
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: source }, video: { mandatory: { ...source, maxWidth: width, maxHeight: Math.round(width * 9 / 32) * 2, maxFrameRate: 30 } } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: source }, video: { mandatory: { ...source, maxWidth: width, maxHeight: Math.round(width * 9 / 32) * 2, maxFrameRate: h264 && !hd ? 60 : 30 } } });
   const track = stream.getVideoTracks()[0], end = () => { stream.getTracks().forEach(t => t.stop()); setTimeout(() => window.close(), 300); };
   const x = h264 ? new H264Sender(ip, end, hd, shape ? 1200 : 500) : new XboxSender(ip, end, hd);
   x.pieces = !!info && info.cast >= 5;
