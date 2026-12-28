@@ -12,29 +12,36 @@ function addConsole(x) {
 }
 
 // asks a few times: the console needs some seconds to come back after an H.264 cast
-async function lastConsole(ip) {
-  for (let i = 0; ip && i < 4; i++) { const x = await probeXbox(ip); if (x) return x; await wait(1500); }
+async function lastConsole(ip, stopped) {
+  for (let i = 0; i < 4 && !stopped(); i++) { const x = await probeXbox(ip); if (x) return x; await wait(1500); }
   return null;
 }
 
+let scanning = null; // the search in progress
 async function search() {
+  const mine = scanning = {}, stopped = () => scanning !== mine;
   $('search').disabled = true;
   $('list').replaceChildren();
   say(msg('searching'));
-  const { ip } = await chrome.storage.local.get('ip'), known = await lastConsole(ip);
-  if (known) addConsole(known);
-  else {
-    const last = ip ? ip.replace(/\d+$/, '') : null;
-    const found = await scanForXbox([...new Set([last, '192.168.1.', '192.168.0.', '10.0.0.'].filter(Boolean))], addConsole);
-    if (!found.length) say(msg('notFound'));
-  }
+  const { ip, ips = [] } = await chrome.storage.local.get(['ip', 'ips']), known = [...new Set([ip, ...ips].filter(Boolean))], found = new Set(known);
+  let any = false;
+  const add = x => { if (stopped()) return; any = true; found.add(x.ip); addConsole(x); };
+  // the consoles used before and the home network at the same time: one that is off must not make the others wait
+  const near = [...new Set([...known.map(x => x.replace(/\d+$/, '')), '192.168.1.'])];
+  await Promise.all([...known.map(async k => { const x = await lastConsole(k, stopped); if (x) add(x); }), scanForXbox(near, add, stopped)]);
+  if (!any && !stopped()) await scanForXbox(['192.168.0.', '10.0.0.'].filter(p => !near.includes(p)), add, stopped);
+  if (stopped()) return;
+  chrome.storage.local.set({ ips: [...found].slice(-8) });
+  if (!any) say(msg('notFound'));
   $('search').disabled = false;
 }
 
 async function cast(ip) {
+  scanning = null; // no more search: the network is for the video
+  $('search').disabled = false;
   try {
     const { id: tab, width, height } = await currentTab(), mode = $('mode').value, size = $('size').value, codec = $('codec').value;
-    const video = mode === 'video' ? await enlargeVideo(tab) : { shape: 0 };
+    const video = mode === 'video' ? await enlargeVideo(tab, true, size === '1080') : { shape: 0 };
     if (!video) throw new Error(msg('noVideo'));
     say(msg('testing'));
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab });
@@ -54,22 +61,6 @@ async function cast(ip) {
   }
 }
 
-const inPage = (tabId, func, frameIds) => chrome.scripting.executeScript({ target: frameIds ? { tabId, frameIds } : { tabId, allFrames: true }, func });
-
-// finds the biggest video (even in an embedded player) and makes it fill the tab
-async function enlargeVideo(tabId) {
-  await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['page.js'] }).catch(() => []);
-  const scores = await inPage(tabId, () => window.castBox ? window.castBox.score() : 0);
-  const best = scores.filter(x => x.result > 0).sort((a, b) => b.result - a.result)[0];
-  if (!best) return false;
-  const [r] = await inPage(tabId, () => window.castBox.enlarge(), [best.frameId]);
-  return { shape: r.result };
-}
-async function playVideo(tabId) { await inPage(tabId, () => window.castBox && window.castBox.play()).catch(() => {}); }
-async function restorePage() {
-  const { tab } = await chrome.storage.local.get('tab');
-  if (tab) await inPage(tab, () => window.castBox && window.castBox.restore()).catch(() => {});
-}
 
 // Extensions installed by hand cannot update themselves: once a day, look at the version number on GitHub and show a link.
 const newer = (a, b) => { const x = a.split('.'), y = b.split('.'); for (let i = 0; i < 3; i++) if ((x[i] | 0) !== (y[i] | 0)) return (x[i] | 0) > (y[i] | 0); return false; };
@@ -90,7 +81,7 @@ async function start() {
   if (size === '720' || size === '1080') $('size').value = size;
   if (['auto', 'h264', 'jpeg'].includes(codec)) $('codec').value = codec;
   $('search').onclick = search;
-  $('stop').onclick = async () => { await chrome.offscreen.closeDocument(); await restorePage(); $('stop').hidden = true; say(msg('stopped')); search(); };
+  $('stop').onclick = async () => { $('stop').hidden = true; say(msg('stopped')); await chrome.offscreen.closeDocument(); await restorePage(); search(); };
   if (await chrome.offscreen.hasDocument()) { $('stop').hidden = false; say(msg('casting')); } else search();
 }
 start();

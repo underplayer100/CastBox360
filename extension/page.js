@@ -1,33 +1,73 @@
-// Runs in the page: makes the chosen video fill the tab, then puts everything back.
+// Runs in the page: makes the chosen video fill the tab, keeps it there, then puts everything back.
 (() => {
   if (window.castBox) return;
-  let saved = null, paused = null;
+  let saved = null, paused = null, timer = 0, shape = 0, idle = 0;
+  // Sites write the size of their player again and again (YouTube does it at once): a style sheet with !important wins, a style on the video does not.
+  const S = {
+    display: 'block', visibility: 'visible', position: 'fixed', inset: '0', width: '100%', height: '100%', 'min-width': '0', 'min-height': '0', 'max-width': 'none', 'max-height': 'none',
+    margin: '0', padding: '0', border: '0', 'border-radius': '0', 'aspect-ratio': 'auto', transform: 'none', translate: 'none', scale: 'none', rotate: 'none', zoom: '1', 'clip-path': 'none',
+    opacity: '1', filter: 'none', transition: 'none', animation: 'none', 'object-fit': 'contain', 'object-position': '50% 50%', background: '#000', 'z-index': '2147483647',
+  };
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`:root{scrollbar-width:none!important}[data-castbox]{${Object.entries(S).map(([k, v]) => `${k}:${v}!important`).join(';')}}[data-castbox]::backdrop{background:#000!important}`);
   const videos = (r = document) => [...r.querySelectorAll('video'), ...[...r.querySelectorAll('*')].filter(e => e.shadowRoot).flatMap(e => videos(e.shadowRoot))];
   const value = v => { const r = v.getBoundingClientRect(); return v.readyState && r.width > 60 ? r.width * r.height * (v.paused ? 1 : 20) : 0; };
   const best = () => videos().map(v => [value(v), v]).filter(x => x[0]).sort((a, b) => b[0] - a[0])[0];
+  const tell = m => { try { chrome.runtime.sendMessage({ to: 'cast', ...m }).catch(() => {}); } catch {} }; // the extension may have been updated since
+  function raise(e) { try { if (e.matches(':popover-open')) e.hidePopover(); e.setAttribute('popover', 'manual'); e.showPopover(); } catch {} } // above everything else, even a full screen
+  // a site may move the video in its page (YouTube does it when it starts), which puts it back behind the rest
+  const moves = new MutationObserver(() => { if (!saved) return; const { e } = saved; if (e.isConnected && !e.matches(':popover-open')) raise(e); watch(e); });
+  function watch(e) { moves.disconnect(); for (let p = e.parentNode || e.host; p; p = p.parentNode || p.host) moves.observe(p, { childList: true }); }
   function restore() {
+    clearInterval(timer); timer = 0;
+    moves.disconnect();
     if (!saved) return;
-    const { e, style, popover } = saved;
+    const { e, root, popover } = saved;
     saved = null;
     try { e.hidePopover(); } catch {}
-    style === null ? e.removeAttribute('style') : e.setAttribute('style', style);
+    e.removeAttribute('data-castbox');
     popover === null ? e.removeAttribute('popover') : e.setAttribute('popover', popover);
+    root.adoptedStyleSheets = root.adoptedStyleSheets.filter(s => s !== sheet);
   }
   function fill(e) {
     restore();
-    saved = { e, style: e.getAttribute('style'), popover: e.getAttribute('popover') };
-    const S = { position: 'fixed', inset: '0', left: '0', top: '0', width: '100vw', height: '100vh', 'max-width': 'none', 'max-height': 'none', 'min-width': '0', 'min-height': '0', margin: '0', padding: '0', border: '0', transform: 'none', opacity: '1', 'object-fit': 'contain', background: '#000', 'z-index': '2147483647' };
-    for (const k in S) e.style.setProperty(k, S[k], 'important');
-    try { e.setAttribute('popover', 'manual'); e.showPopover(); } catch {}
+    const root = e.getRootNode();
+    saved = { e, root, popover: e.getAttribute('popover') };
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    e.setAttribute('data-castbox', '');
+    raise(e);
+    watch(e);
+    shape = e.videoWidth / e.videoHeight || 0; idle = 0;
+    timer = setInterval(keep, 1000);
     if (window.parent !== window) window.parent.postMessage('castbox-fill', '*');
   }
+  // Every second: an advert, the next episode or a change of the page must not shrink or cut the picture
+  function keep() {
+    const { e } = saved, video = e.tagName === 'VIDEO';
+    if (video) {
+      idle = !e.isConnected ? 9 : e.paused && !paused ? idle + 1 : 0;
+      if (idle > 2) { // stopped or gone: does another video play instead?
+        const m = idle % 3 === 0 && best();
+        if (m && m[1] !== e && !m[1].paused) fill(m[1]);
+        else if (!e.isConnected) return;
+      }
+    } else if (!e.isConnected) return restore();
+    const now = saved.e;
+    if (!now.hasAttribute('data-castbox')) now.setAttribute('data-castbox', '');
+    if (!now.matches(':popover-open')) raise(now);
+    const s = now.videoWidth / now.videoHeight || 0;
+    if (s && (now !== e || Math.abs(s - shape) > 0.005)) { shape = s; tell({ shape: s }); }
+  }
   // an embedded player asks the page around it to enlarge its frame
-  window.addEventListener('message', m => { if (m.data !== 'castbox-fill') return; const f = [...document.querySelectorAll('iframe')].find(f => f.contentWindow === m.source); if (f) fill(f); });
-  if (window === top) window.addEventListener('resize', () => { try { chrome.runtime.sendMessage({ to: 'cast', resized: 1, view: innerWidth / innerHeight }).catch(() => {}); } catch {} });
+  window.addEventListener('message', m => { if (m.data !== 'castbox-fill') return; const f = [...document.querySelectorAll('iframe')].find(f => f.contentWindow === m.source); if (f && !(saved && saved.e === f)) fill(f); });
+  document.addEventListener('fullscreenchange', () => { if (saved) raise(saved.e); });
+  if (window === top) window.addEventListener('resize', () => tell({ resized: 1, view: innerWidth / innerHeight }));
   window.castBox = {
     score: () => (best() || [0])[0],
-    enlarge: () => { const m = best(); if (!m) return 0; const v = m[1]; paused = v.paused ? null : v; if (paused) paused.pause(); fill(v); return v.videoWidth / v.videoHeight || 0; },
+    // hold: the video waits until the console is ready
+    enlarge: hold => { const m = best(); if (!m) return 0; const v = m[1]; paused = v.paused || !hold ? null : v; if (paused) paused.pause(); fill(v); return shape; },
     play: () => { if (paused) paused.play().catch(() => {}); paused = null; },
+    active: () => !!saved,
     restore,
   };
 })();

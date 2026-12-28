@@ -57,6 +57,12 @@ static i32 READ(void *io, u8 *d, u32 n) {
 }
 static void go_back(void) {
     T->over = 1;
+    u8 bye[4] = {0x88, 2, 4000 >> 8, 4000 & 255}; // stopped with the controller: the PC must not connect again
+    if (T->sock && T->s.ws && stopped()) {
+        call_fn(T->F[SEND], 1, T->sock, (u32)bye, 4, 0, 0);
+        call_fn(T->F[SHUT], 1, T->sock, 1, 0, 0, 0);
+        sleep_ms(200); // time to leave
+    }
     if (T->sock)
         call_fn(T->F[CLOSE], 1, T->sock, 0, 0, 0, 0);
     if (T->listener)
@@ -93,14 +99,14 @@ __attribute__((used)) static u32 tv_open(const char *path, u32 player) {
     u32 *F = T->F;
     if (!start_network())
         go_back();
+    Guest guests[GUESTS];
+    no_guests(guests);
     for (i32 k = 0; k < 1500 && !stopped(); k++) {
-        u32 c = call_fn(F[ACCEPT], 1, T->listener, 0, 0, 0, 0), one = 1;
-        if (c == 0xffffffff) {
+        u32 tag = 0, one = 0x10000, c = next_guest(F, T->listener, guests, &tag);
+        if (!c) {
             sleep_ms(20);
             continue;
         }
-        call_fn(F[IOCTL], 1, c, 0x8004667e, (u32)&one, 0, 0);
-        one = 0x10000;
         call_fn(F[SETOPT], 1, c, 0xffff, 0x1002, (u32)&one, 4);
         T->io[0] = F[RECV];
         T->io[1] = c;
@@ -109,15 +115,10 @@ __attribute__((used)) static u32 tv_open(const char *path, u32 player) {
         s->io = T->io;
         s->ws = s->left = s->mi = 0;
         char req[2000] __attribute__((aligned(4))), rep[900];
-        u32 tag = 0;
-        i32 r = -1;
-        if (READ(T->io, (u8 *)req, 4)) {
-            tag = *(u32 *)req;
-            if (tag == TAG('H', '2', '6', '4') || tag == TAG('J', 'P', 'E', 'G'))
-                r = 2; // plain TCP
-            else
-                r = handshake(T->io, req, rep, "{\"mode\":\"h264\",\"cast\":6,\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\"}");
-        }
+        *(u32 *)req = tag;
+        i32 r = 2; // plain TCP
+        if (tag != TAG('H', '2', '6', '4') && tag != TAG('J', 'P', 'E', 'G'))
+            r = handshake(T->io, req, rep, "{\"mode\":\"h264\",\"cast\":6,\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\"}");
         if (r == 0 || r == 1) {
             u32 l = 0;
             while (rep[l])

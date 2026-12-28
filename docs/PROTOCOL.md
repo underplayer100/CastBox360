@@ -51,3 +51,5 @@ The H.264 decoder is a second program, `h264.xex`, on the same port. To use it:
 The console follows the clock of the **sound**, so there must always be some, even silent, and the pictures must be stamped with the same clock. Send the first 0.3 to 1 second at once: this is the reserve that hides the dips of the network. There are no answers.
 
 `JPEG` instead of `H264` in step 2 goes back to the normal program. So do 30 seconds without a sender, or 15 seconds without data.
+
+With a WebSocket, the console closes with the code 4000 when someone stops the player with the controller: do not connect again by yourself then. Any other end is an accident.

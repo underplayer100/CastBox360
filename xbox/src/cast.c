@@ -293,10 +293,12 @@ static void network_main(State *E) {
     Jobs *jobs = E->jobs;
     Audio *S = E->S;
     u32 one;
+    Guest guests[GUESTS];
+    no_guests(guests);
     for (;;) {
-        u32 c = call_fn(F[ACCEPT], 1, listener, 0, 0, 0, 0);
-        if (c == 0xffffffff) {
-            sleep_ms(30);
+        u32 e[4 + STRIPS], have_tag = 0, c = next_guest(F, listener, guests, e);
+        if (!c) {
+            sleep_ms(20);
             continue;
         }
         one = 0;
@@ -313,13 +315,8 @@ static void network_main(State *E) {
             fs[i].left = fs[i].mi = 0;
         }
         io[1] = c;
-        u32 e[4 + STRIPS], have_tag = 0;
         one = 15000;
         call_fn(F[SETOPT], 1, c, 0xffff, 0x1006, (u32)&one, 4);
-        if (!READ(io, (u8 *)e, 4)) {
-            call_fn(F[CLOSE], 1, c, 0, 0, 0, 0);
-            continue;
-        }
         if (e[0] == TAG('C', 'A', 'S', '2') || e[0] == TAG('C', 'A', 'S', '4') || e[0] == TAG('S', 'O', 'N', 'S') || e[0] == TAG('D', 'E', 'L', 'A') || e[0] == TAG('F', 'I', 'L', 'M') ||
             e[0] == TAG('V', 'O', 'I', 'E') || e[0] == TAG('T', 'E', 'S', 'T') || e[0] == TAG('H', '2', '6', '4'))
             have_tag = 4;
@@ -405,8 +402,8 @@ static void network_main(State *E) {
                     break;
                 u32 tries = 0;
                 while (lane_count < m && tries++ < 150) {
-                    u32 z = call_fn(F[ACCEPT], 1, listener, 0, 0, 0, 0);
-                    if (z == 0xffffffff) {
+                    u32 q, z = fx->ws ? next_guest(F, listener, guests, &q) : call_fn(F[ACCEPT], 1, listener, 0, 0, 0, 0);
+                    if (!z || z == 0xffffffff) {
                         sleep_ms(20);
                         continue;
                     }
@@ -416,8 +413,7 @@ static void network_main(State *E) {
                     call_fn(F[SETOPT], 1, z, 0xffff, 0x1006, (u32)&one, 4);
                     ios[lane_count][1] = z;
                     if (fx->ws) {
-                        u32 q;
-                        if (!READ(ios[lane_count], (u8 *)&q, 4) || answer_http(E, ios[lane_count], q) != 1) {
+                        if (answer_http(E, ios[lane_count], q) != 1) {
                             call_fn(F[SHUT], 1, z, 1, 0, 0, 0);
                             call_fn(F[CLOSE], 1, z, 0, 0, 0, 0);
                             continue;

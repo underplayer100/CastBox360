@@ -62,7 +62,7 @@ class H264Sender {
     this.fps = hd ? 30 : 60; // what the graphics chip of the console can follow
     this.limit = this.most = hd ? 14e6 : 10e6; this.bitrate = hd ? 9e6 : 7e6;
     this.shown = this.skipped = this.bytes = this.samples = this.repairs = 0;
-    this.held = []; this.lastChange = 0; this.lag = 0; this.caught = 0; this.played = 0;
+    this.held = []; this.lastChange = 0; this.lag = 0; this.caught = 0; this.played = 0; this.packets = 0; this.refused = 0;
   }
   async start() {
     this.canvas = new OffscreenCanvas(this.width, this.height);
@@ -72,7 +72,7 @@ class H264Sender {
     this.ws.binaryType = 'arraybuffer';
     await new Promise((ok, fail) => { this.ws.onopen = ok; this.ws.onerror = () => fail(new Error('refused')); });
     this.ws.send(new TextEncoder().encode('H264'));
-    this.ws.onclose = e => { this.closed = `${e.code} ${e.reason} ${this.lastError || ''}`; chrome.storage && chrome.storage.local.set({ lastEnd: this.closed }); clearInterval(this.timer); if (this.encoder && this.encoder.state !== 'closed') this.encoder.close(); this.onEnd && this.onEnd(); };
+    this.ws.onclose = e => { this.closed = `${e.code} ${e.reason} ${this.lastError || ''}`.trim(); clearInterval(this.timer); if (this.encoder && this.encoder.state !== 'closed') this.encoder.close(); this.onEnd && this.onEnd(e.code); };
     this.t0 = performance.now();
     this.timer = setInterval(() => this.fillSilence(), 100);
   }
@@ -86,8 +86,7 @@ class H264Sender {
       if (!ok || !ok.supported) continue;
       this.hardware = h;
       if (h === 'prefer-software') this.fps = 30; // no video chip for this: spare the processor
-      this.encoder = new VideoEncoder({ output: c => this.onEncoded(c), error: e => { this.lastError = String(e); this.ws && this.ws.close(); } });
-      this.encoder.configure(this.config(h));
+      this.newEncoder();
       // the first pictures take a long time: better now than during the video
       for (let i = 0; i < 3; i++) { const f = new VideoFrame(this.canvas, { timestamp: i * 33333 }); this.encoder.encode(f, { keyFrame: !i }); f.close(); }
       try { await this.encoder.flush(); return; } catch { this.lastError = ''; }
@@ -119,6 +118,7 @@ class H264Sender {
   sendFrame(f, z) {
     const now = performance.now();
     this.adapt(now);
+    if (this.encoder.encodeQueueSize > 2) { if (!this.stuck) this.stuck = now; else if (now - this.stuck > 1500) this.renew('stuck'); } else this.stuck = 0;
     if (this.ws.readyState !== 1 || this.encoder.state !== 'configured' || this.encoder.encodeQueueSize > 2 || this.waiting > Math.max(this.bitrate, this.before || 0) / 8 * 2) { this.watchComputer(now, this.encoder.encodeQueueSize > 2); f.close(); this.skipped++; return false; }
     this.watchComputer(now, false);
     const time = this.stamp(f.timestamp / 1000 - this.caught, now - this.t0 - this.caught - this.lag);
@@ -159,19 +159,52 @@ class H264Sender {
   // Guesses where the console is in the film: it goes forward as long as it has something to play. After a long hole it has
   // stopped, so everything stays late. Called every 100 ms.
   follow() {
-    const now = performance.now(), arrived = this.held ? 0 : this.samples / 48 - this.waiting / (this.bitrate / 8 + 192000) * 1000;
+    const now = performance.now();
+    if (now - this.t0 < this.delay + 700) { this.followed = now; return; } // it reads for a while before it starts
+    const arrived = this.held ? 0 : this.samples / 48 - this.waiting / (this.bitrate / 8 + 192000) * 1000;
     if (arrived > 0) this.played = Math.min(Math.max(this.played, arrived), this.played + now - (this.followed || now));
     this.followed = now;
     // what is normal: the smallest delay seen in the first seconds
-    if (now - this.t0 < this.delay + 3000) this.normal = this.samples / 48 - this.played;
+    if (now - this.t0 < this.delay + 4000) this.normal = this.samples / 48 - this.played;
   }
   // milliseconds of delay the console has gained since the start. Nothing to win back while the network is still busy
-  behindBy() { return this.normal === undefined || performance.now() - this.t0 < this.delay + 3000 || this.waiting > 60000 ? 0 : this.samples / 48 - this.played - this.normal; }
-  // the same sound, 3 % shorter: the console follows the sound, so it plays the film a little faster until it is on time again
+  behindBy() { return this.normal === undefined || performance.now() - this.t0 < this.delay + 4000 || this.waiting > 60000 ? 0 : this.samples / 48 - this.played - this.normal; }
+  // To catch up, a tiny piece of sound (3 to 10 ms) is taken out now and then, where the wave repeats itself: both sides melt into
+  // each other. Playing faster would change the voice and the music; this cannot be heard. The console follows the sound.
   shorter(l, r) {
-    const n = Math.round(l.length * 0.97), cut = a => Float32Array.from({ length: n }, (_, i) => { const p = i * (a.length - 1) / (n - 1), k = Math.floor(p); return a[k] + (p - k) * ((a[k + 1] || 0) - a[k]); });
-    this.caught += (l.length - n) / 48;
-    return [cut(l), cut(r)];
+    if (++this.packets % 6) return [l, r];
+    const N = l.length, mid = i => l[i] + r[i];
+    let best = 0, cut = 0, power = 0;
+    for (let i = 0; i < N; i += 4) power += mid(i) ** 2;
+    for (let p = 144; p <= 480; p += 2) {
+      let same = 0, a = 1e-9, b = 1e-9;
+      for (let i = 0; i < N - p; i += 4) { const u = mid(i), v = mid(i + p); same += u * v; a += u * u; b += v * v; }
+      const score = same / Math.sqrt(a * b);
+      if (score > best) { best = score; cut = p; }
+    }
+    if (power < 1e-4) cut = 480; // silence: any place is good
+    else if (best < 0.8 && ++this.refused < 8) { this.packets--; return [l, r]; } // no good place here: try the next packet
+    this.refused = 0; cut = cut || 240; this.caught += cut / 48;
+    const n = N - cut, join = a => Float32Array.from({ length: n }, (_, i) => { const w = i / (n - 1); return a[i] * (1 - w) + a[i + cut] * w; });
+    return [join(l), join(r)];
+  }
+  newEncoder() {
+    const mine = new VideoEncoder({ output: c => { if (this.encoder === mine) this.onEncoded(c); }, error: e => { this.lastError = String(e); if (this.encoder === mine && this.t0) this.renew(this.lastError); } });
+    this.encoder = mine;
+    mine.configure(this.config(this.hardware));
+  }
+  // The graphics chip sometimes gives up in the middle of a film: a new encoder goes on at once, the console sees nothing but a short pause
+  renew(why) {
+    const now = performance.now();
+    this.stuck = 0;
+    this.renewed = [...(this.renewed || []).filter(t => now - t < 60000), now];
+    if (this.onTrouble) this.onTrouble(why);
+    if (this.ws.readyState !== 1) return;
+    if (this.renewed.length > 6) { this.ws.close(); return; }
+    if (this.renewed.length > 3) { this.hardware = 'prefer-software'; this.fps = 30; if (this.onHalfRate) this.onHalfRate(); }
+    if (this.encoder.state !== 'closed') this.encoder.close();
+    this.started = false; // begins with a whole picture
+    try { this.newEncoder(); } catch (e) { this.lastError = String(e); this.ws.close(); }
   }
   // two Float32Array (left, right) at 48 kHz
   sendAudio(l, r) {

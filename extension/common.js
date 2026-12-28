@@ -29,7 +29,7 @@ class XboxSender {
       if (code === 2) this.errors++;
       if (code === 3) this.slowDown();
     };
-    this.ws.onclose = () => { this.workers.forEach(w => w.terminate()); this.lanes.forEach(w => w.close()); onEnd && onEnd(); };
+    this.ws.onclose = e => { this.workers.forEach(w => w.terminate()); this.lanes.forEach(w => w.close()); onEnd && onEnd(e.code); };
   }
   connect() {
     const w = new WebSocket(`ws://${this.ip}:${PORT}/`);
@@ -169,9 +169,9 @@ class XboxSender {
 async function probeXbox(ip, ms = 1500) {
   try { const j = await (await fetch(`http://${ip}:${PORT}/`, { signal: AbortSignal.timeout(ms), cache: 'no-store' })).json(); return j.cast ? { ...j, ip } : null; } catch { return null; }
 }
-async function scanForXbox(prefixes, onFound) {
+async function scanForXbox(prefixes, onFound, stopped = () => false) {
   const all = prefixes.flatMap(p => Array.from({ length: 254 }, (_, i) => p + (i + 1))), found = [];
   let k = 0;
-  await Promise.all(Array.from({ length: 48 }, async () => { while (k < all.length) { const x = await probeXbox(all[k++]); if (x) { found.push(x); onFound && onFound(x); } } }));
+  await Promise.all(Array.from({ length: 48 }, async () => { while (k < all.length && !stopped()) { const x = await probeXbox(all[k++]); if (x) { found.push(x); onFound && onFound(x); } } }));
   return found;
 }

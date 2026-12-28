@@ -191,3 +191,38 @@ static i32 stream_read(Stream **pf, u8 *d, u32 n) {
     }
     return 1;
 }
+// A browser often opens a second connection just in case, and sends nothing on it: waiting for one connection alone would block
+// everything for 15 seconds. This looks once at all the new ones and returns the one that has spoken (its first 4 bytes in *tag),
+// or 0. To be called about every 20 ms; the silent ones are closed after a few seconds.
+enum { GUESTS = 6 };
+typedef struct {
+    u32 c, got, age, first;
+} Guest;
+static void no_guests(Guest *g) {
+    for (volatile i32 i = 0; i < GUESTS; i++)
+        g[i].c = 0;
+}
+static u32 next_guest(u32 *F, u32 listener, Guest *g, u32 *tag) {
+    for (i32 i = 0; i < GUESTS; i++) {
+        u32 one = 1, c = g[i].c;
+        if (!c) {
+            c = call_fn(F[ACCEPT], 1, listener, 0, 0, 0, 0);
+            if (c == 0xffffffff)
+                continue;
+            call_fn(F[IOCTL], 1, c, 0x8004667e, (u32)&one, 0, 0);
+            g[i].c = c;
+            g[i].got = g[i].age = 0;
+        }
+        i32 n = call_fn(F[RECV], 1, c, (u32)&g[i].first + g[i].got, 4 - g[i].got, 0, 0);
+        if (n > 0 && (g[i].got += n) == 4) {
+            *tag = g[i].first;
+            g[i].c = 0;
+            return c;
+        }
+        if (n == 0 || (n < 0 && call_fn(F[WERR], 0, 0, 0, 0, 0, 0) != 10035) || ++g[i].age > 200) {
+            call_fn(F[CLOSE], 1, c, 0, 0, 0, 0);
+            g[i].c = 0;
+        }
+    }
+    return 0;
+}

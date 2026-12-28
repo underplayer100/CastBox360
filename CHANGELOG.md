@@ -1,5 +1,24 @@
 # Changelog
 
+## 4.8
+
+**The extension and the Xbox program both change.** For the Xbox part, run `Install.bat` again and copy the whole `xbox\CastBox360` folder to your drive. The Android app and the PC tools stay the same.
+
+**Fixed**
+
+- **"Just the video" fills the TV**, on YouTube too: sites often put their own size back right after us. It also stays full screen when the site moves the video, replaces it (adverts), changes its shape or loads a new page (next episode).
+- **Cuts in the sound when the browser was in the background** (another window in front, or minimized): in our test, up to a third of the sound was missing. It is now read directly from the capture.
+- **The cast stopping by itself**: when the video chip of the computer gives up, a new encoder takes over without closing the cast. If the connection is lost, the extension connects again by itself.
+- **"The console refuses the connection"**: a silent connection, which browsers open just in case, could block the console for 15 seconds. *(needs the new Xbox program)*
+- **Sound that went a little fast, then slow, and higher or lower**: after a hole, the cast caught up by playing 3 % faster. It now takes out tiny pieces of sound instead, so voices and music keep their pitch. The sound of a 44.1 kHz sound card is also converted cleanly.
+- The page gets its normal look back when the cast ends on the side of the console.
+
+**Better**
+
+- **YouTube quality**: the extension asks for the size you chose, 720p or 1080p. YouTube often went down to 480p.
+- **Less delay**: the console starts sooner when the video is paused at the beginning. On our console, about 1.5 s instead of up to 7 s in 1080p.
+- The search looks at the consoles you used before and at your network at the same time.
+
 ## 4.3
 
 Only the browser extension changes. The Xbox program, the Android app and the PC tools stay the same: no need to copy anything to the console again.
