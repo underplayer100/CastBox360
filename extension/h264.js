@@ -62,7 +62,7 @@ class H264Sender {
     this.fps = hd ? 30 : 60; // what the graphics chip of the console can follow
     this.limit = this.most = hd ? 14e6 : 10e6; this.bitrate = hd ? 9e6 : 7e6;
     this.shown = this.skipped = this.bytes = this.samples = this.repairs = 0;
-    this.held = []; this.lastChange = 0; this.lag = 0;
+    this.held = []; this.lastChange = 0; this.lag = 0; this.caught = 0; this.played = 0;
   }
   async start() {
     this.canvas = new OffscreenCanvas(this.width, this.height);
@@ -85,6 +85,7 @@ class H264Sender {
       const ok = await VideoEncoder.isConfigSupported(this.config(h)).catch(() => null);
       if (!ok || !ok.supported) continue;
       this.hardware = h;
+      if (h === 'prefer-software') this.fps = 30; // no video chip for this: spare the processor
       this.encoder = new VideoEncoder({ output: c => this.onEncoded(c), error: e => { this.lastError = String(e); this.ws && this.ws.close(); } });
       this.encoder.configure(this.config(h));
       // the first pictures take a long time: better now than during the video
@@ -104,17 +105,35 @@ class H264Sender {
     }
     if (this.ws.readyState === 1) this.ws.send(b);
   }
+  // When the picture must be shown, in microseconds. The browser gives us the pictures at irregular moments: two of them would
+  // fall in the same refresh of the TV, and the console would drop one. So we use the moment of the capture, on a grid of 1/60 s.
+  stamp(taken, clock) {
+    const gap = clock - taken;
+    this.gap = this.gap === undefined || Math.abs(gap - this.gap) > 100 ? gap : this.gap + (gap - this.gap) * 0.01;
+    const slot = Math.round((taken + this.gap) * 0.06);
+    if (slot < (this.slot || 0)) return null; // more pictures than the TV can show: this one is too many
+    this.slot = Math.max((this.slot || 0) + 1, slot);
+    return Math.round(this.slot / 0.00006);
+  }
   // f: VideoFrame (closed here); z: the part to keep {sx, sy, sw, sh}
   sendFrame(f, z) {
     const now = performance.now();
     this.adapt(now);
-    if (this.ws.readyState !== 1 || this.encoder.state !== 'configured' || this.encoder.encodeQueueSize > 2 || this.waiting > this.bitrate / 8 * 2) { f.close(); this.skipped++; return false; }
+    if (this.ws.readyState !== 1 || this.encoder.state !== 'configured' || this.encoder.encodeQueueSize > 2 || this.waiting > Math.max(this.bitrate, this.before || 0) / 8 * 2) { this.watchComputer(now, this.encoder.encodeQueueSize > 2); f.close(); this.skipped++; return false; }
+    this.watchComputer(now, false);
+    const time = this.stamp(f.timestamp / 1000 - this.caught, now - this.t0 - this.caught - this.lag);
+    if (time === null) { f.close(); this.skipped++; return false; }
     const k = Math.min(this.width / z.sw, this.height / z.sh), dw = z.sw * k, dh = z.sh * k, g = this.draw;
-    if (dw < this.width - 1 || dh < this.height - 1) { g.fillStyle = '#000'; g.fillRect(0, 0, this.width, this.height); }
-    g.drawImage(f, z.sx, z.sy, z.sw, z.sh, (this.width - dw) / 2, (this.height - dh) / 2, dw, dh);
+    let p;
+    if (dw > this.width * 0.99 && dh > this.height * 0.99) { // it fills the screen: the encoder cuts and resizes by itself, much less work for the computer
+      const even = n => Math.floor(n / 2) * 2, r = f.visibleRect;
+      p = new VideoFrame(f, { timestamp: time, visibleRect: { x: r.x + even(z.sx), y: r.y + even(z.sy), width: even(z.sw), height: even(z.sh) } });
+    } else {
+      g.fillStyle = '#000'; g.fillRect(0, 0, this.width, this.height);
+      g.drawImage(f, z.sx, z.sy, z.sw, z.sh, (this.width - dw) / 2, (this.height - dh) / 2, dw, dh);
+      p = new VideoFrame(this.canvas, { timestamp: time });
+    }
     f.close();
-    const time = Math.max((this.lastTime || 0) + 1000, Math.round((now - this.t0 - this.lag) * 1000)), p = new VideoFrame(this.canvas, { timestamp: time });
-    this.lastTime = time;
     this.encoder.encode(p, { keyFrame: !this.started });
     p.close();
     this.started = true;
@@ -135,13 +154,35 @@ class H264Sender {
     this.send(matroskaBlock(1, Math.round(c.timestamp / 1000), c.type === 'key', bytes(...parts.flatMap(p => [big(p.length, 4), p]))));
     this.shown++;
   }
+  // milliseconds of film since the start, without what was cut to catch up
+  clock() { return performance.now() - this.t0 - this.caught; }
+  // Guesses where the console is in the film: it goes forward as long as it has something to play. After a long hole it has
+  // stopped, so everything stays late. Called every 100 ms.
+  follow() {
+    const now = performance.now(), arrived = this.held ? 0 : this.samples / 48 - this.waiting / (this.bitrate / 8 + 192000) * 1000;
+    if (arrived > 0) this.played = Math.min(Math.max(this.played, arrived), this.played + now - (this.followed || now));
+    this.followed = now;
+    // what is normal: the smallest delay seen in the first seconds
+    if (now - this.t0 < this.delay + 3000) this.normal = this.samples / 48 - this.played;
+  }
+  // milliseconds of delay the console has gained since the start. Nothing to win back while the network is still busy
+  behindBy() { return this.normal === undefined || performance.now() - this.t0 < this.delay + 3000 || this.waiting > 60000 ? 0 : this.samples / 48 - this.played - this.normal; }
+  // the same sound, 3 % shorter: the console follows the sound, so it plays the film a little faster until it is on time again
+  shorter(l, r) {
+    const n = Math.round(l.length * 0.97), cut = a => Float32Array.from({ length: n }, (_, i) => { const p = i * (a.length - 1) / (n - 1), k = Math.floor(p); return a[k] + (p - k) * ((a[k + 1] || 0) - a[k]); });
+    this.caught += (l.length - n) / 48;
+    return [cut(l), cut(r)];
+  }
   // two Float32Array (left, right) at 48 kHz
   sendAudio(l, r) {
     if (!this.t0 || this.ws.readyState !== 1) return;
     // the clock of the sound is the one the console follows: pictures are stamped with it
-    const late = performance.now() - this.t0 - (this.samples + l.length) / 48;
+    const behind = this.behindBy();
+    this.catching = behind > (this.catching ? 100 : 400);
+    if (this.catching) [l, r] = this.shorter(l, r);
+    const late = this.clock() - (this.samples + l.length) / 48;
     if (late > 300) this.silence(late);
-    this.lag = this.samples ? this.lag * 0.99 + (performance.now() - this.t0 - (this.samples + l.length) / 48) * 0.01 : 0;
+    this.lag = this.samples ? this.lag * 0.99 + (this.clock() - (this.samples + l.length) / 48) * 0.01 : 0;
     const v = new DataView(new ArrayBuffer(l.length * 4)), c = s => Math.max(-1, Math.min(1, s)) * 32767;
     for (let i = 0; i < l.length; i++) { v.setInt16(4 * i, c(l[i]), true); v.setInt16(4 * i + 2, c(r[i]), true); }
     this.pcm(new Uint8Array(v.buffer));
@@ -155,20 +196,46 @@ class H264Sender {
   silence(ms) { this.repairs++; for (let n = Math.floor(ms / 20); n > 0; n--) this.pcm(new Uint8Array(3840)); }
   fillSilence() {
     if (!this.t0) return;
-    const late = performance.now() - this.t0 - this.samples / 48;
+    this.follow();
+    const late = this.clock() - this.samples / 48;
     if (late > 400) this.silence(late - 100);
   }
-  // follows the network: fewer bytes when they queue, a bit more when all is well
+  // follows the network. Wi-Fi often stops for a second: one step down is enough then, and the quality comes back right after.
+  // Only a network that stays slow lowers it for good.
   adapt(now) {
     if (now - this.t0 < this.delay + 2500) return; // the reserve that leaves at once always queues
     const second = this.bitrate / 8, full = !this.held && this.waiting > second * 0.6, calm = this.waiting < second * 0.1;
     if (!calm) this.lastBusy = now;
+    if (!full) this.fullSince = 0; else if (!this.fullSince) this.fullSince = now;
+    const quiet = now - (this.lastBusy || 0);
     let to = 0;
-    if (full && now - this.lastChange > 1500) to = Math.max(1.5e6, this.bitrate * 0.7);
-    else if (calm && now - this.lastChange > 6000 && now - (this.lastBusy || 0) > 6000) { this.most = Math.min(this.limit, this.most * 1.05); to = Math.min(this.most, this.bitrate * 1.12); }
-    if (!to || to === this.bitrate || !this.started) return;
-    if (full) this.most = Math.max(2e6, Math.min(this.most, this.bitrate * 0.95));
+    if (full && now - this.lastChange > (this.before ? 3000 : 500)) {
+      if (now - (this.cameBack || -1e9) < 8000) this.most = Math.max(2e6, this.bitrate * 0.9); // it was too much for this network
+      if (!this.before) { this.before = this.bitrate * 0.9; this.most = Math.min(this.most, this.bitrate * 0.95); }
+      to = Math.max(1.5e6, this.bitrate * 0.7);
+    } else if (this.before && quiet > 1500) { to = Math.min(this.most, this.before); this.before = 0; this.cameBack = now; }
+    else if (calm && now - this.lastChange > 6000 && quiet > 6000) { this.most = Math.min(this.limit, this.most * 1.05); to = Math.min(this.most, this.bitrate * 1.12); }
+    if (to) this.setRate(to, now);
+  }
+  setRate(to, now) {
+    if (to === this.bitrate || !this.started) return;
     this.bitrate = to; this.lastChange = now;
     if (this.encoder.state === 'configured') this.encoder.configure(this.config(this.hardware));
+  }
+  // a small computer: 30 pictures per second that all arrive are better than 60 with holes
+  watchComputer(now, behind) {
+    this.behind = (this.behind || 0) * 0.98 + (behind ? 0.02 : 0);
+    if (this.behind < 0.15 || this.fps <= 30 || now - this.t0 < this.delay + 3000) return;
+    this.halfRate();
+  }
+  halfRate() {
+    this.fps = 30; this.behind = 0;
+    if (this.onHalfRate) this.onHalfRate();
+    if (this.started) this.encoder.configure(this.config(this.hardware));
+  }
+  // the console has what it needs to start, and nothing queues on the way
+  async ready(ms) {
+    const end = performance.now() + ms;
+    for (let calm = 0; performance.now() < end && calm < 5; await wait(100)) calm = this.header && !this.held && this.waiting < 20000 ? calm + 1 : 0;
   }
 }

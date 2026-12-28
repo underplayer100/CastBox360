@@ -1,5 +1,21 @@
 # Changelog
 
+## 4.3
+
+Only the browser extension changes. The Xbox program, the Android app and the PC tools stay the same: no need to copy anything to the console again.
+
+**Better**
+
+- **Lighter for the computer**: when the video fills the screen, H.264 pictures go straight to the video chip. In our test, a 720p cast at 60 fps used about a third less processor time.
+- **Small computers**: when the computer cannot keep up, or has no video chip for H.264, the cast goes down to 30 fps instead of leaving holes. On a computer with 4 threads or fewer, Automatic also uses H.264 for a whole tab.
+- **Smoother**: pictures are now spaced on the refresh of the TV. In our test at 60 fps, the console dropped about 4 pictures out of 100 instead of 11.
+- **Bad moments are shorter**: after a short stop of the network or of the computer, the quality comes back in a few seconds instead of about a minute.
+- **Less delay**: a smaller reserve at the start (0.7 s instead of 1.2 s), and the first picture stays still on the TV until the connection is steady. After a long hole, the cast slowly catches up by playing 3 % faster.
+
+**Fixed**
+
+- When the console could not be reached, the extension showed an unreadable technical message instead of the reason.
+
 ## 4.2
 
 **New**

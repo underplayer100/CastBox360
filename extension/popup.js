@@ -42,7 +42,7 @@ async function cast(ip) {
     if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument();
     await chrome.offscreen.createDocument({ url: 'cast.html', reasons: ['USER_MEDIA'], justification: 'Send the tab to the Xbox 360' });
     const r = await chrome.runtime.sendMessage({ to: 'cast', streamId, ip, size, codec, shape: video.shape, view: width / height });
-    if (r && r.error) throw new Error(r.error);
+    if (r && r.error) throw new Error(r.error === 'refused' ? msg('refused') : r.error); // the hidden page cannot translate
     await playVideo(tab); // the console is ready: the video starts again, nothing is lost
     say(msg('casting') + (r && (r.hd || r.h264) ? ` ${r.hd ? '1080p' : '720p'} ${r.h264 ? 'H.264' : 'JPEG'}.` : '') + (r && r.level ? ' ' + msg('net_' + r.level) : '') + (r && r.warning ? ' ' + msg(r.warning) : ''));
     $('stop').hidden = false;
