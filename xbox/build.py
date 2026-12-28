@@ -8,7 +8,7 @@ Both are downloaded from their own GitHub release and checked. The result goes t
   python build.py             build only
   python build.py --copy      build, then offer to copy it to a USB drive
 """
-import ctypes, hashlib, io, os, pathlib, shutil, struct, subprocess, sys, urllib.request, zipfile
+import ctypes, hashlib, io, os, pathlib, shutil, struct, subprocess, sys, urllib.error, urllib.request, zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'pc'))
@@ -29,7 +29,14 @@ def download(name, url, sha256):
     if not path.exists():
         print(say(f'downloading {url.split("/")[4]}...', f'téléchargement de {url.split("/")[4]}...'))
         path.parent.mkdir(exist_ok=True)
-        path.write_bytes(urllib.request.urlopen(url, timeout=60).read())
+        try:
+            path.write_bytes(urllib.request.urlopen(url, timeout=60).read())
+        except urllib.error.URLError:
+            # Python can stumble on an expired certificate kept by Windows. The curl of Windows checks the site in its own way
+            curl = pathlib.Path(os.environ.get('SystemRoot', ''), 'System32', 'curl.exe')
+            if not curl.exists():
+                raise
+            subprocess.run([curl, '-fsSL', '-m', '120', '-o', path, url], check=True)
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != sha256:
         sys.exit(f'{path} ' + say('is not the expected version, delete it and try again', "n'est pas la bonne version, supprime-le et recommence"))
