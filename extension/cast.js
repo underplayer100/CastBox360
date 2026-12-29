@@ -3,6 +3,9 @@ let view = 0, shape = 0; // width / height of the tab, and of the video when onl
 let change = null; // applies new settings to the cast in progress
 chrome.runtime.onMessage.addListener((m, _, reply) => {
   if (m.to !== 'cast') return;
+  if (m.film) { direct(m).then(reply, e => reply({ error: e.message })); return true; }
+  if (m.where) { reply({ at: film ? film.position() : null }); return; }
+  if (m.seek !== undefined) { if (film) film.seek(m.seek); return; }
   if (m.resized) { view = m.view; return; }
   if (m.settings) { if (m.shape !== undefined) shape = m.shape; if (change) change(m.settings).then(reply, e => reply({ error: e.message })); else reply({ error: 'refused' }); return true; }
   if (!m.streamId) { shape = m.shape; return; } // another video, or an advert, with another shape
@@ -16,6 +19,56 @@ async function found(ip, ms) {
   return null;
 }
 
+// ---- the film is sent directly: see direct.js ----
+let film = null; // what the TV shows then
+async function direct({ film: { url, at }, ip }) {
+  const file = new Film(url);
+  try { await file.open(); } catch (e) { throw new Error(/^film/.test(e.message) ? e.message : 'film: ' + e.message); }
+  const info = await found(ip, 25000);
+  if (!info) throw new Error('refused');
+  if (!(info.cast >= 7)) throw new Error('film: old console');
+  let x = null, moved = false;
+  film = {
+    position: () => x ? x.position() : at,
+    seek: to => { if (Math.abs(to - film.position()) < 1) return; at = to; moved = true; if (x) x.stop(); },
+  };
+  return new Promise((ok, fail) => (async () => {
+    let why = '';
+    for (let failures = 0; ;) {
+      let over;
+      const gone = new Promise(r => over = r), y = new DirectSender(ip, over, file, at);
+      moved = false;
+      window.stats = { x: y, reconnections: failures };
+      try {
+        y.onTrouble = why => tell({ lost: why });
+        x = y;
+        await y.start();
+        await y.ready(45000);
+        if (!y.opened) y.drop('the console does not start');
+        if (!y.over) ok({ direct: true, h264: true, hd: y.hd });
+        const code = await gone;
+        why = `${y.closed || code}`;
+        if (code === 4000 || y.finished) break; // stopped with the controller, or the end
+      } catch (e) { why = e.message; y.stop(); }
+      if (moved) failures = 0;
+      else {
+        at = y.position();
+        tell({ lost: why });
+        if (y.opened && performance.now() - y.opened > 60000) failures = 0;
+        if (++failures > 3) break;
+      }
+      x = null;
+      if (!await found(ip, 45000)) break;
+    }
+    at = film.position();
+    film = null;
+    fail(new Error(why));
+    tell({ ended: why, at });
+    setTimeout(() => window.close(), 300);
+  })());
+}
+
+// ---- the tab is captured ----
 // wanted: the settings {size, codec, reserve}. They may change during the cast
 async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
   view = v; shape = s;

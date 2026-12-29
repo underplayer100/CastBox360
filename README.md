@@ -153,6 +153,8 @@ You can choose how the picture is sent, in the extension, in the app and when yo
 
 **No cuts** (in the extension, for a video in H.264) keeps 4 seconds ahead in the memory of the Xbox: when the Wi-Fi stops for a moment, you see nothing. Choose **Live** if you prefer less delay. You can change the settings during the cast: the video waits a few seconds while the TV gets ready again.
 
+**Direct mode** (in the extension, chosen by itself): when the video of the page is a plain MP4 file in H.264, the file goes to the Xbox as it is and your computer does not play it any more. Move in the video of the page and the TV follows, after about 15 seconds. Sites such as YouTube, Netflix or Twitch do not give a plain file, so your computer has to play their videos.
+
 With H.264 the TV shows another screen for about 3 seconds at the start: the console is starting its video decoder. It goes back to CastBox360 by itself at the end.
 Video files sent with `Send a video.bat` still use JPEG. When you cast the whole phone in H.264, the black bars on its sides are not removed.
 

@@ -1,7 +1,7 @@
 // Runs in the page: makes the chosen video fill the tab, keeps it there, then puts everything back.
 (() => {
   if (window.castBox) return;
-  let saved = null, paused = null, timer = 0, shape = 0, idle = 0;
+  let saved = null, paused = null, resting = null, timer = 0, shape = 0, idle = 0;
   // Sites write the size of their player again and again (YouTube does it at once): a style sheet with !important wins, a style on the video does not.
   const S = {
     display: 'block', visibility: 'visible', position: 'fixed', inset: '0', width: '100%', height: '100%', 'min-width': '0', 'min-height': '0', 'max-width': 'none', 'max-height': 'none',
@@ -62,7 +62,13 @@
   window.addEventListener('message', m => { if (m.data !== 'castbox-fill') return; const f = [...document.querySelectorAll('iframe')].find(f => f.contentWindow === m.source); if (f && !(saved && saved.e === f)) fill(f); });
   document.addEventListener('fullscreenchange', () => { if (saved) raise(saved.e); });
   if (window === top) window.addEventListener('resize', () => tell({ resized: 1, view: innerWidth / innerHeight }));
+  // while the film is sent directly, the video rests here; moving in it moves the film on the TV
+  const moved = e => tell({ seek: e.target.currentTime });
   window.castBox = {
+    // is the video a plain file that the console could take as it is?
+    file: () => { const v = (best() || [])[1]; return v && /^https?:/.test(v.currentSrc) && !v.srcObject && !v.mediaKeys && v.duration < 1e6 ? v.currentSrc : ''; },
+    rest: () => { const v = best()[1]; resting = v; paused = v.paused ? null : v; v.pause(); v.addEventListener('seeked', moved); return v.currentTime; },
+    wake: at => { if (!resting) return; resting.removeEventListener('seeked', moved); if (typeof at === 'number') { resting.currentTime = at; if (at > resting.duration - 1) paused = null; } resting = null; },
     score: () => (best() || [0])[0],
     // hold: the video waits until the console is ready
     enlarge: hold => { const m = best(); if (!m) return 0; const v = m[1]; paused = v.paused || !hold ? null : v; if (paused) paused.pause(); fill(v); return shape; },

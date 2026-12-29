@@ -49,19 +49,40 @@ async function search(everywhere) {
   $('search').disabled = false;
 }
 
+// gives the work to a new hidden page
+async function toCast(m) {
+  if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument();
+  await chrome.offscreen.createDocument({ url: 'cast.html', reasons: ['USER_MEDIA'], justification: 'Send the tab to the Xbox 360' });
+  return chrome.runtime.sendMessage({ to: 'cast', ...m });
+}
+// Stops the cast. A film sent directly goes on in the page from where the TV was
+async function stopCast() {
+  const { at } = await chrome.runtime.sendMessage({ to: 'cast', where: 1 }).catch(() => null) || {};
+  await chrome.offscreen.closeDocument();
+  await restorePage(at);
+}
 async function cast(ip) {
   scanning = null; // no more search: the network is for the video
   $('search').disabled = false;
   try {
     const { id: tab, width, height } = await currentTab(), mode = $('mode').value, size = $('size').value, codec = $('codec').value, reserve = $('reserve').value;
+    if (mode === 'video' && codec !== 'jpeg') { // a plain file goes directly to the console, if it can
+      const film = await plainFile(tab);
+      if (film) {
+        say(msg('testing'));
+        await chrome.storage.local.set({ ip, mode, size, codec, reserve, tab, direct: true });
+        const r = await toCast({ film, ip });
+        if (r && !r.error) { say(result(r)); $('stop').hidden = false; return; }
+        if (r && !r.error.startsWith('film')) throw new Error(r.error === 'refused' ? msg('refused') : r.error);
+        await wakeVideo(tab);
+      }
+    }
     const video = mode === 'video' ? await enlargeVideo(tab, true, size === '1080') : { shape: 0 };
     if (!video) throw new Error(msg('noVideo'));
     say(msg('testing'));
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab });
-    await chrome.storage.local.set({ ip, mode, size, codec, reserve, tab });
-    if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument();
-    await chrome.offscreen.createDocument({ url: 'cast.html', reasons: ['USER_MEDIA'], justification: 'Send the tab to the Xbox 360' });
-    const r = await chrome.runtime.sendMessage({ to: 'cast', streamId, ip, size, codec, reserve, shape: video.shape, view: width / height });
+    await chrome.storage.local.set({ ip, mode, size, codec, reserve, tab, direct: false });
+    const r = await toCast({ streamId, ip, size, codec, reserve, shape: video.shape, view: width / height });
     if (r && r.error) throw new Error(r.error === 'refused' ? msg('refused') : r.error); // the hidden page cannot translate
     await playVideo(tab); // the console is ready: the video starts again, nothing is lost
     say(result(r));
@@ -75,14 +96,20 @@ async function cast(ip) {
 }
 
 
-const result = r => msg('casting') + (r && (r.hd || r.h264) ? ` ${r.hd ? '1080p' : '720p'} ${r.h264 ? 'H.264' : 'JPEG'}.` : '') + (r && r.level ? ' ' + msg('net_' + r.level) : '') + (r && r.warning ? ' ' + msg(r.warning) : '');
+const result = r => msg('casting') + (r && (r.hd || r.h264) ? ` ${r.hd ? '1080p' : '720p'} ${r.h264 ? 'H.264' : 'JPEG'}.` : '') + (r && r.direct ? ' ' + msg('direct') : '') + (r && r.level ? ' ' + msg('net_' + r.level) : '') + (r && r.warning ? ' ' + msg(r.warning) : '');
 // New settings for the cast in progress. The console starts again with them when it has to; the video waits meanwhile
 let turn = 0;
 async function apply() {
   const mine = ++turn, settings = { size: $('size').value, codec: $('codec').value, reserve: $('reserve').value }, mode = $('mode').value;
   say(msg('applying'));
   try {
-    const old = await chrome.storage.local.get(['tab', 'mode']);
+    const old = await chrome.storage.local.get(['tab', 'mode', 'direct', 'ip']);
+    if (old.direct) {
+      if (mode === 'video' && settings.codec !== 'jpeg') { await chrome.storage.local.set(settings); return say(msg('casting') + ' ' + msg('direct')); } // the file is what it is
+      if ((await currentTab()).id !== old.tab) throw new Error(msg('otherTab'));
+      await stopCast();
+      return cast(old.ip);
+    }
     let shape;
     if (mode !== old.mode) {
       if (mode === 'video') { const v = await enlargeVideo(old.tab, false, settings.size === '1080'); if (!v) { $('mode').value = 'tab'; showReserve(); throw new Error(msg('noVideo')); } shape = v.shape; }
@@ -120,7 +147,7 @@ async function start() {
   showReserve();
   document.onchange = () => { showReserve(); if (!$('stop').hidden) apply(); };
   $('search').onclick = () => search(true);
-  $('stop').onclick = async () => { $('stop').hidden = true; say(msg('stopped')); await chrome.offscreen.closeDocument(); await restorePage(); search(); };
+  $('stop').onclick = async () => { $('stop').hidden = true; say(msg('stopped')); await stopCast(); search(); };
   if (await chrome.offscreen.hasDocument()) { $('stop').hidden = false; say(msg('casting')); } else search();
 }
 start();

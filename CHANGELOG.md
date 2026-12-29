@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.10
+
+**Only the browser extension changes.** The Xbox program of 4.9 is needed for the new mode.
+
+- **Direct mode: the computer no longer plays the video.** When the video of the page is a plain MP4 file in H.264, the extension sends the file as it is. Nothing is played, drawn or compressed on the computer, the picture on the TV is exactly the one of the file, and the Xbox keeps up to 900 pictures ahead.
+- It is chosen by itself with **The video**. Move in the video of the page, and the TV follows. When you stop, the page goes on from where the TV was.
+- YouTube, Netflix, Twitch and most big sites do not give a plain file: they are cast as before. So are files that the console cannot follow (H.265, more than 1080p, 1080p with 60 pictures per second...). To always cast the old way, choose **JPEG** as the encoding.
+
 ## 4.9
 
 **The extension and the Xbox program both change.** For the Xbox part, copy the `CastBox360` folder of `CastBox360-xbox.zip` over the old one. The new extension also works with the old Xbox program, but without the points marked (*). The Android app and the PC tools stay the same.

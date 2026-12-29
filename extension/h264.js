@@ -13,17 +13,18 @@ const big = (n, size) => Array.from({ length: size }, (_, i) => Math.floor(n / 2
 const element = (id, ...content) => { const c = bytes(...content); return bytes(id, 0x10 | c.length >> 24, big(c.length, 3), c); };
 const EBML = [0x1a, 0x45, 0xdf, 0xa3], SEGMENT = [0x18, 0x53, 0x80, 0x67], INFO = [0x15, 0x49, 0xa9, 0x66], TRACKS = [0x16, 0x54, 0xae, 0x6b], CLUSTER = [0x1f, 0x43, 0xb6, 0x75];
 
+const matroskaTrack = (n, type, codec, ...more) => element([0xae], element([0xd7], n), element([0x73, 0xc5], n), element([0x83], type), element([0x9c], 0), element([0x86], codec), ...more);
+const matroskaStart = (...tracks) => bytes(
+  element(EBML, element([0x42, 0x86], 1), element([0x42, 0xf7], 1), element([0x42, 0xf2], 4), element([0x42, 0xf3], 8), element([0x42, 0x82], 'matroska'), element([0x42, 0x87], 4), element([0x42, 0x85], 2)),
+  SEGMENT, 0x01, [255, 255, 255, 255, 255, 255, 255], // unknown size: live
+  element(INFO, element([0x2a, 0xd7, 0xb1], big(1000000, 3)), element([0x4d, 0x80], 'CastBox360'), element([0x57, 0x41], 'CastBox360')),
+  element(TRACKS, ...tracks));
 function matroskaHeader(width, height, fps, sps, pps) {
   const avcc = bytes(1, sps[1], sps[2], sps[3], 0xff, 0xe1, big(sps.length, 2), sps, 1, big(pps.length, 2), pps);
-  const track = (n, type, codec, ...more) => element([0xae], element([0xd7], n), element([0x73, 0xc5], n), element([0x83], type), element([0x9c], 0), element([0x86], codec), ...more);
   const rate = new Uint8Array(4); new DataView(rate.buffer).setFloat32(0, 48000);
-  return bytes(
-    element(EBML, element([0x42, 0x86], 1), element([0x42, 0xf7], 1), element([0x42, 0xf2], 4), element([0x42, 0xf3], 8), element([0x42, 0x82], 'matroska'), element([0x42, 0x87], 4), element([0x42, 0x85], 2)),
-    SEGMENT, 0x01, [255, 255, 255, 255, 255, 255, 255], // unknown size: live
-    element(INFO, element([0x2a, 0xd7, 0xb1], big(1000000, 3)), element([0x4d, 0x80], 'CastBox360'), element([0x57, 0x41], 'CastBox360')),
-    element(TRACKS,
-      track(1, 1, 'V_MPEG4/ISO/AVC', element([0x23, 0xe3, 0x83], big(Math.round(1e9 / fps), 4)), element([0x63, 0xa2], avcc), element([0xe0], element([0xb0], big(width, 2)), element([0xba], big(height, 2)))),
-      track(2, 2, 'A_PCM/INT/LIT', element([0xe1], element([0xb5], rate), element([0x9f], 2), element([0x62, 0x64], 16)))));
+  return matroskaStart(
+    matroskaTrack(1, 1, 'V_MPEG4/ISO/AVC', element([0x23, 0xe3, 0x83], big(Math.round(1e9 / fps), 4)), element([0x63, 0xa2], avcc), element([0xe0], element([0xb0], big(width, 2)), element([0xba], big(height, 2)))),
+    matroskaTrack(2, 2, 'A_PCM/INT/LIT', element([0xe1], element([0xb5], rate), element([0x9f], 2), element([0x62, 0x64], 16))));
 }
 const matroskaBlock = (track, ms, key, data) => element(CLUSTER, element([0xe7], big(ms, 4)), element([0xa3], 0x80 | track, 0, 0, key ? 0x80 : 0, data));
 
