@@ -233,6 +233,7 @@ if __name__ == '__main__':
     for font in ('Text_16.fnt', 'Text_22.fnt'):
         (out / 'Media' / 'Fonts' / font).write_bytes(player.read('GPUPlayer360/Media/Fonts/' + font))
     splash(out / 'splash.png')
+    shutil.copytree(HERE / 'licenses', out / 'licenses', dirs_exist_ok=True)
     print(say('done:', 'terminé :'), out)
     if '--copy' in sys.argv:
         copy_to_drive(out)

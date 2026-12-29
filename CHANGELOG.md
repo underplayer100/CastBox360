@@ -1,4 +1,3 @@
-# Changelog
 
 ## 4.8
 

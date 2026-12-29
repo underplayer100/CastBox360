@@ -17,22 +17,26 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 > Unofficial hobby project, not affiliated with Microsoft. It needs an Xbox 360 that can already run homebrew
 > (for example with BadUpdate, RGH or JTAG). It does not modify the console: it is a normal program that you can delete.
 
-**In short:** run `Install.bat` on the PC, start CastBox360 on the Xbox, then click the browser extension. That's it.
+**In short:** copy one folder to your Xbox drive, start CastBox360 on the Xbox, then cast from the Android app or the browser extension. That's it.
 
 [What you need](#what-you-need) · [Install](#install) · [Use it](#use-it) · [Android phone](#android-phone) · [1080p](#set-your-console-to-1080p) · [Update](#update) · [Problems](#problems) · [What's next](#whats-next)
 
 ## What you need
 
 - an Xbox 360 that runs homebrew, with a launcher such as Aurora
-- a Windows PC (it prepares the Xbox program, even if you only cast from a phone) with [Python 3.10 or newer](https://www.python.org/downloads/) (tick **Add python.exe to PATH** during the install)
-- the PC and the console on the same network (a cable is best, Wi-Fi works)
+- something to cast from: an Android phone, or a computer with Chrome, Edge or Opera
+- both on the same network (a cable is best, Wi-Fi works)
 
 ## Install
 
-1. **Download**: click the green **Code** button above, then **Download ZIP**, and extract it.
-2. **Double-click `Install.bat`** and wait about 2 minutes. It prepares everything. If Windows shows a blue warning, it is because the file comes from the internet: click **More info**, then **Run anyway**. If the USB drive of your Xbox is plugged into the PC, type its letter and the program is copied for you.
-   Otherwise, copy the folder `xbox\CastBox360` into the `Apps` folder of your Xbox drive, by USB or FTP.
+**No PC needed for this part**: a phone or a tablet is enough, if it can write to the drive of your Xbox.
+
+1. **Download [CastBox360-xbox.zip](https://github.com/underplayer100/CastBox360/releases/latest/download/CastBox360-xbox.zip)** and extract it.
+2. **Copy the whole `CastBox360` folder into the `Apps` folder of your Xbox drive**, by USB or FTP. You must get `Apps\CastBox360\default.xex`.
+   - From a phone: plug the USB drive in with a USB-C (OTG) adapter and use a file manager. If the phone cannot read the drive, leave it in the Xbox and use an FTP app: Aurora has an FTP server (its address, name and password are in the settings of Aurora). Never accept to format the drive.
 3. **Start Aurora**: CastBox360 is in your list, with your games.
+
+Then get what you cast from: the [Android app](#android-phone), or the browser extension and the PC tools below.
 
 <details>
 <summary>CastBox360 is not in the Aurora list?</summary>
@@ -40,6 +44,13 @@ Like a Chromecast, but the receiver is your old Xbox 360.
 Aurora only looks in the folders you gave it. In Aurora, open the settings, go to the content paths, add the `Apps` folder with a scan depth of 2, then scan again.
 You can also start `Apps\CastBox360\default.xex` from the Aurora file manager.
 </details>
+
+### PC tools (optional)
+
+They send your whole screen or a video file from Windows, and need [Python 3.10 or newer](https://www.python.org/downloads/) (tick **Add python.exe to PATH** during the install).
+
+1. Click the green **Code** button above, then **Download ZIP**, and extract it.
+2. **Double-click `Install.bat`** and wait about 2 minutes. If Windows shows a blue warning, it is because the file comes from the internet: click **More info**, then **Run anyway**. It also builds the Xbox program from its source, in `xbox\CastBox360`, and can copy it to your drive.
 
 ### Browser extension (optional)
 
@@ -160,7 +171,8 @@ The extension, the app and the PC tools look at [version.json](version.json) her
 
 - **Extension**: download the project again, replace the `extension` folder, then press the reload arrow of CastBox360 on the extensions page.
 - **Android**: install the new [CastBox360.apk](https://github.com/underplayer100/CastBox360/releases/latest/download/CastBox360.apk) over the old one.
-- **PC tools and Xbox program**: download the project again, run `Install.bat`, and copy `xbox\CastBox360` over the old folder. The app and the extension also work with an older Xbox program, but without H.264.
+- **Xbox program**: download [CastBox360-xbox.zip](https://github.com/underplayer100/CastBox360/releases/latest/download/CastBox360-xbox.zip) again and copy the folder over the old one. The app and the extension also work with an older Xbox program, but without H.264.
+- **PC tools**: download the project again and run `Install.bat`.
 
 ## Problems
 
@@ -179,7 +191,7 @@ Found a bug or have an idea? Open an [issue](https://github.com/underplayer100/C
 ## How it works
 
 - `xbox/src` is the receiver, in C: a tiny web and WebSocket server, a JPEG decoder that uses the vector units of the five free hardware threads, and an audio and video clock.
-- `xbox/build.py` compiles it with Zig and grafts it into a copy of [Butterscotch 360](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix), an open source homebrew program, which gives us a window, the network and the controller. The file is downloaded from its own page and checked. No Xbox program is stored in this repository.
+- `xbox/build.py` compiles it with Zig and grafts it into a copy of [Butterscotch 360](https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix), an open source homebrew program, which gives us a window, the network and the controller. The file is downloaded from its own page and checked. No Xbox program is stored in this repository: GitHub builds the one of each release with this script, and checks that it is the one we tried on a real console.
 - H.264 uses a second program of the same folder, `h264.xex`: `xbox/src/h264.c` grafted the same way into [GPU Player 360](https://github.com/HG-ERIK/gpu-player-360). The player thinks it reads a file, and we give it what the network brings. `default.xex` starts it when needed.
 - `android` is the phone app: Java, plus a tiny JPEG encoder in C (NEON on phones). H.264 uses the video chip of the phone. The JPEG encoder, compiled to WebAssembly by `extension/build.py`, is used by the extension. `python android/build.py` builds it with the Android SDK, without Gradle.
 - `pc` has the screen and video senders, `extension` is the browser extension.
@@ -200,4 +212,4 @@ YouTube, Twitch, Xbox and the other names belong to their owners. This project i
 
 ## License
 
-The code in this repository is under the [MIT license](LICENSE). The programs that `build.py` downloads are not part of it and keep their own licenses: Butterscotch 360 (MPL-2.0) and GPU Player 360 (GPL-3.0). The Xbox files it builds are for your own console: they contain these programs, so sharing them means following these licenses too.
+The code in this repository is under the [MIT license](LICENSE). The programs that `build.py` downloads are not part of it and keep their own licenses: Butterscotch 360 (MPL-2.0) and GPU Player 360 (GPL-3.0). The Xbox files it builds contain these programs and follow their licenses: the texts and the links to the source code are in [xbox/licenses](xbox/licenses), and in each download.

@@ -1,4 +1,4 @@
-# Pushing a tag such as v4.1 creates the release: the Android app and the extension, with the matching part of CHANGELOG.md.
+# Pushing a tag such as v4.1 creates the release: the Xbox program, the Android app and the extension, with the matching part of CHANGELOG.md.
 # A tag such as v4.2-beta makes a pre-release: nobody is told to update, and the "latest" links do not change.
 name: release
 on:
@@ -11,10 +11,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The versions are fixed so that the files are the ones tried on a real console: their SHA-256 are in xbox/tested.sha256
+      - name: Build the Xbox program
+        working-directory: xbox
+        run: |
+          python -m pip install -q ziglang==0.17.1 pillow==11.0.0 cryptography
+          python build.py
+          sha256sum -c tested.sha256
       - name: Prepare the files
         run: |
           mkdir out
           cp android/CastBox360.apk out/
+          (cd xbox && zip -qr ../out/CastBox360-xbox.zip CastBox360)
           mkdir CastBox360-extension
           cp -r extension/. CastBox360-extension/
           rm CastBox360-extension/build.py

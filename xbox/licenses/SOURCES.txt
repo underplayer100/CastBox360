@@ -1,0 +1,23 @@
+CastBox360 for the Xbox 360 - licenses and source code
+https://github.com/underplayer100/CastBox360
+
+This folder contains two programs made by others, changed by CastBox360. You may copy, share and
+change them under the licenses next to this file. They come without any warranty.
+
+default.xex
+  Butterscotch 360 Refresh Hotfix v0.3.3 by David2dev-svg, Mozilla Public License 2.0
+  source: https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix/tree/3e09590ec00bb4ff566cad8ca7e3c1ecf2fcf95c
+
+h264.xex and Media/Fonts
+  GPU Player 360 v1.0 by HG-ERIK, GNU General Public License 3.0. This changed version has the same license.
+  source: https://github.com/HG-ERIK/gpu-player-360/tree/23f0fc15420def9fcb8a87e5825dda35f321ffc6
+  It contains FFmpeg for Xbox 360 with GPU support, GNU Lesser General Public License 2.1 or later
+  source: https://github.com/HG-ERIK/ffmpeg-xbox360-gpu/tree/aad917d224d9a65ba11b70d3f7b676c48d49f5b3
+  and the Inter font, SIL Open Font License 1.1
+
+What CastBox360 changes in both
+  The receiver (xbox/src) and the script that puts it in place and lists every change (xbox/build.py), 2026, MIT license
+  source: the folder xbox of the CastBox360 page above, at the tag of the release you downloaded
+
+If one of these pages disappears, open an issue on the CastBox360 page to get the source code.
+Not affiliated with Microsoft, nor with the authors above.
