@@ -2,10 +2,11 @@
 
 ## 4.9
 
-**The extension and the Xbox program both change.** For the Xbox part, copy the `CastBox360` folder of `CastBox360-xbox.zip` over the old one. The new extension also works with the old Xbox program, but without the two points marked (*). The Android app and the PC tools stay the same.
+**The extension and the Xbox program both change.** For the Xbox part, copy the `CastBox360` folder of `CastBox360-xbox.zip` over the old one. The new extension also works with the old Xbox program, but without the points marked (*). The Android app and the PC tools stay the same.
 
 **No more cuts**
 
+- **The picture no longer freezes for 1 or 2 seconds every now and then** (*): every 5 seconds, the Xbox program wrote a line in a log file with the thread that draws. When the USB drive was slow to write, the picture waited, then up to 60 pictures were skipped.
 - **4 seconds ahead**: for a video in H.264, the Xbox now keeps 4 seconds in its memory. When the Wi-Fi stops for a moment, you see nothing. Choose **Live** in the extension if you prefer less delay.
 - **A lost connection is taken up where it stopped** (*): the TV goes on with its reserve while the extension connects again, and sends exactly what is missing. Before, the console started its program again.
 - **Three connections instead of one** (*), to go faster on a network with some delay.
