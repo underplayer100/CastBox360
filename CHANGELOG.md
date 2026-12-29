@@ -1,3 +1,12 @@
+# Changelog
+
+## 4.8.1
+
+**No PC needed any more to install the Xbox program.** Nothing else changes: if 4.8 already works for you, there is nothing to do.
+
+- **New download, `CastBox360-xbox.zip`**: the Xbox program, ready to copy into the `Apps` folder of your drive, even from a phone. It is built by GitHub from the source code, and it is the same program as in 4.8.
+- `Install.bat` still builds it on your PC if you prefer. It now also works when Windows keeps an expired certificate that made the download fail.
+- The licenses and the links to the source code of the programs we build on are in the folder `licenses`.
 
 ## 4.8
 
