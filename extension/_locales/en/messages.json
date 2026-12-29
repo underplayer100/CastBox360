@@ -6,10 +6,10 @@
     "message": "Search again"
   },
   "send": {
-    "message": "Send"
+    "message": "What to send"
   },
   "videoOnly": {
-    "message": "Just the video"
+    "message": "The video"
   },
   "wholeTab": {
     "message": "The whole tab"
@@ -57,10 +57,10 @@
     "message": "Picture"
   },
   "size720": {
-    "message": "720p (smoother)"
+    "message": "720p smooth"
   },
   "size1080": {
-    "message": "1080p (sharper, for films)"
+    "message": "1080p sharp"
   },
   "net_too_slow": {
     "message": "Too slow for 1080p, using 720p."
@@ -85,5 +85,23 @@
   },
   "old_console_h264": {
     "message": "For H.264, update CastBox360 on the Xbox. Casting in JPEG."
+  },
+  "reserve": {
+    "message": "Playback"
+  },
+  "reserveSmooth": {
+    "message": "No cuts"
+  },
+  "reserveLive": {
+    "message": "Live"
+  },
+  "hintSmooth": {
+    "message": "4 seconds kept ahead in the Xbox: Wi-Fi drops stay hidden."
+  },
+  "hintLive": {
+    "message": "Less delay, but a Wi-Fi drop may show."
+  },
+  "advanced": {
+    "message": "Advanced settings"
   }
 }

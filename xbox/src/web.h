@@ -3,7 +3,7 @@
 typedef struct Stream {
     struct Stream *next; // where the WebSocket message after this one arrives (itself with a single connection)
     void *io;
-    i32 ws;
+    i32 ws; // 0: plain TCP, 1: WebSocket, then 2: closed by the PC, or 3: closed, but it will come back
     u32 left;
     u8 m[4] __attribute__((aligned(4)));
     u32 mi;
@@ -148,8 +148,14 @@ static i32 next_message(Stream *f) {
         if (mq && !READ(f->io, f->m, 4))
             return 0;
         f->mi = 0;
-        if (op == 8)
+        if (op == 8) { // the end. Code 4001: the PC only changes connections and comes back
+            u8 z[2];
+            if (l < 2)
+                f->ws = 2;
+            else if (READ(f->io, z, 2))
+                f->ws = ((z[0] ^ f->m[0]) << 8 | (z[1] ^ f->m[1])) == 4001 ? 3 : 2;
             return 0;
+        }
         if (op > 2) {
             u8 z;
             while (l--)

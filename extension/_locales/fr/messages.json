@@ -6,10 +6,10 @@
     "message": "Chercher à nouveau"
   },
   "send": {
-    "message": "Envoyer"
+    "message": "À envoyer"
   },
   "videoOnly": {
-    "message": "Juste la vidéo"
+    "message": "La vidéo"
   },
   "wholeTab": {
     "message": "Tout l'onglet"
@@ -57,10 +57,10 @@
     "message": "Image"
   },
   "size720": {
-    "message": "720p (plus fluide)"
+    "message": "720p fluide"
   },
   "size1080": {
-    "message": "1080p (plus net, pour les films)"
+    "message": "1080p net"
   },
   "net_too_slow": {
     "message": "Trop lent pour le 1080p : envoi en 720p."
@@ -85,5 +85,23 @@
   },
   "old_console_h264": {
     "message": "Pour le H.264, mets à jour CastBox360 sur la Xbox. Diffusion en JPEG."
+  },
+  "reserve": {
+    "message": "Lecture"
+  },
+  "reserveSmooth": {
+    "message": "Sans coupure"
+  },
+  "reserveLive": {
+    "message": "En direct"
+  },
+  "hintSmooth": {
+    "message": "4 secondes d’avance dans la Xbox : les coupures du Wi-Fi ne se voient pas."
+  },
+  "hintLive": {
+    "message": "Moins de retard, mais une coupure du Wi-Fi peut se voir."
+  },
+  "advanced": {
+    "message": "Réglages avancés"
   }
 }

@@ -5,11 +5,17 @@
 #include "web.h"
 #define T ((Tv *)0x82dcfa40)      // free, zeroed end of the writable data of the player (448 bytes)
 #define PLAYER_QUIT 0x190         // FFPlayer::m_quit
+#define LANES 3
 typedef struct {
     u32 F[IMPORTS];
-    u32 listener, sock, player, over, error, io[2];
-    Stream s;
+    u32 listener, player, over, error, busy, fresh;
+    u32 session, got; // the cast in progress (0: a sender that cannot resume), and how many bytes of its film were received
+    Stream *cur;      // the connection that has the next piece
+    u32 io[LANES][2];
+    Stream s[LANES];
+    Guest guests[GUESTS];
 } Tv;
+_Static_assert(sizeof(Tv) <= 448, "no room for this");
 // Our compiler saves only half of the 64-bit registers: each way in saves them whole.
 #define WAY_IN(name, before)                                                                                                     \
     __asm__(".section .text.entry,\"ax\"\n" #name "_in:\n mflr 0\n stwu 1,-0x110(1)\n stw 0,0x14(1)\n"                          \
@@ -29,16 +35,27 @@ static void sleep_ms(i32 ms) {
     call_fn(kernel_export(90), 1, 0, (u32)&t, 0, 0, 0);
 }
 static i32 stopped(void) { return *(volatile u32 *)(T->player + PLAYER_QUIT) != 0; }
-// One recv, up to n bytes. Gives up when the player stops, or after 15 seconds of silence. 0 = the end.
+static i32 visitor(void);
+enum { SILENCE = 1 };
+// One recv, up to n bytes. 0 = this connection is over (T->error says why), the player stops, or newer connections replace it.
 // The connection never blocks: a recv that ran out of time would leave it unusable.
 static i32 some(u32 c, u8 *d, u32 n) {
-    for (i32 k = 0; k < 5000 && !stopped(); k++) {
+    i32 patience = T->busy ? 700 : T->session ? 8000 : 5000; // 2, 24 or 15 seconds
+    T->error = SILENCE;
+    for (i32 k = 0; k < patience && !stopped(); k++) {
         i32 g = call_fn(T->F[RECV], 1, c, (u32)d, n, 0, 0);
-        if (g >= 0)
+        if (g > 0) {
+            T->error = 0;
             return g;
-        u32 e = call_fn(T->F[WERR], 0, 0, 0, 0, 0, 0);
+        }
+        u32 e = g ? call_fn(T->F[WERR], 0, 0, 0, 0, 0, 0) : 0;
         if (e != 10035) {
             T->error = e;
+            return 0;
+        }
+        // nothing comes: the PC may have lost this connection, and be at the door with new ones
+        if (!T->busy && T->session && !(k & 7) && visitor()) {
+            T->fresh = 1;
             return 0;
         }
         sleep_ms(3);
@@ -55,16 +72,27 @@ static i32 READ(void *io, u8 *d, u32 n) {
     }
     return 1;
 }
+static void hang_up(u32 c, i32 politely) {
+    if (politely) {
+        call_fn(T->F[SHUT], 1, c, 1, 0, 0, 0);
+        sleep_ms(30);
+    }
+    call_fn(T->F[CLOSE], 1, c, 0, 0, 0, 0);
+}
 static void go_back(void) {
     T->over = 1;
     u8 bye[4] = {0x88, 2, 4000 >> 8, 4000 & 255}; // stopped with the controller: the PC must not connect again
-    if (T->sock && T->s.ws && stopped()) {
-        call_fn(T->F[SEND], 1, T->sock, (u32)bye, 4, 0, 0);
-        call_fn(T->F[SHUT], 1, T->sock, 1, 0, 0, 0);
+    if (stopped()) {
+        for (volatile i32 i = 0; i < LANES; i++) // on all of them: one that closes without a word looks like an accident
+            if (T->io[i][1] && T->s[i].ws) {
+                call_fn(T->F[SEND], 1, T->io[i][1], (u32)bye, 4, 0, 0);
+                call_fn(T->F[SHUT], 1, T->io[i][1], 1, 0, 0, 0);
+            }
         sleep_ms(200); // time to leave
     }
-    if (T->sock)
-        call_fn(T->F[CLOSE], 1, T->sock, 0, 0, 0, 0);
+    for (volatile i32 i = 0; i < LANES; i++)
+        if (T->io[i][1])
+            hang_up(T->io[i][1], 0);
     if (T->listener)
         call_fn(T->F[CLOSE], 1, T->listener, 0, 0, 0, 0);
     call_fn(0x8284fe10, (u32) "game:\\default.xex", 0, 0, 0, 0, 0); // XamLoaderLaunchTitle
@@ -92,51 +120,118 @@ static i32 start_network(void) {
     call_fn(F[IOCTL], 1, l, 0x8004667e, (u32)&one, 0, 0);
     return 1;
 }
+static u32 be32(const u8 *b) { return (u32)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]; }
+// Talks with a new connection until it says what it wants, in *tag. Returns 0 if it only asked for the status, or left.
+static i32 hello(Stream *s, u32 *io, u32 *tag) {
+    u32 *F = T->F, one = 0x10000;
+    call_fn(F[SETOPT], 1, io[1], 0xffff, 0x1002, (u32)&one, 4);
+    s->next = s;
+    s->io = io;
+    s->ws = s->left = s->mi = 0;
+    if (*tag == TAG('H', '2', '6', '4') || *tag == TAG('J', 'P', 'E', 'G'))
+        return 1; // plain TCP
+    char req[2000] __attribute__((aligned(4))), rep[900];
+    *(u32 *)req = *tag;
+    i32 r = handshake(io, req, rep, T->cur ? "{\"mode\":\"h264\",\"cast\":7,\"busy\":1,\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\"}"
+                                          : "{\"mode\":\"h264\",\"cast\":7,\"busy\":0,\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\"}");
+    if (r < 0)
+        return 0;
+    u32 l = 0;
+    while (rep[l])
+        l++;
+    call_fn(F[SEND], 1, io[1], (u32)rep, l, 0, 0);
+    s->ws = r;
+    return r && stream_read(&s, (u8 *)tag, 4);
+}
+// Puts the connections of a cast in place of the old ones, and says from where the film must go on.
+static i32 join(Stream *first, u32 *io) {
+    u32 *F = T->F, n, have = 1, c[LANES] = {io[1], 0, 0};
+    u8 v[8], w[8];
+    if (!stream_read(&first, v, 8) || !be32(v) || (n = be32(v + 4)) < 1 || n > LANES)
+        return 0;
+    if (T->cur && be32(v) != T->session)
+        go_back(); // another cast: start from the beginning
+    for (i32 k = 0; k < 250 && have < n && !stopped(); k++) {
+        u32 tag, one[2] = {F[RECV], next_guest(F, T->listener, T->guests, &tag)};
+        if (!one[1]) {
+            sleep_ms(10);
+            continue;
+        }
+        Stream s, *p = &s;
+        u32 i = 0;
+        if (hello(&s, one, &tag) && s.ws && tag == TAG('L', 'A', 'N', 'E') && stream_read(&p, w, 8) && be32(w) == be32(v))
+            i = be32(w + 4);
+        if (!i || i >= n || c[i]) {
+            hang_up(one[1], 1);
+            continue;
+        }
+        c[i] = one[1];
+        have++;
+    }
+    if (have < n) {
+        for (u32 i = 1; i < LANES; i++)
+            if (c[i])
+                hang_up(c[i], 0);
+        return 0;
+    }
+    for (u32 i = 0; i < LANES; i++) {
+        if (T->io[i][1])
+            hang_up(T->io[i][1], 0);
+        T->io[i][0] = F[RECV];
+        T->io[i][1] = c[i];
+        Stream *s = &T->s[i];
+        s->next = &T->s[i + 1 < n ? i + 1 : 0];
+        s->io = T->io[i];
+        s->ws = 1;
+        s->left = s->mi = 0;
+    }
+    T->session = be32(v);
+    T->cur = T->s;
+    u8 go[7] = {0x82, 5, 9, T->got >> 24, T->got >> 16, T->got >> 8, T->got};
+    call_fn(F[SEND], 1, c[0], (u32)go, 7, 0, 0);
+    return 1;
+}
+// Looks at the door, once. Returns 1 when somebody sends a film: T->cur is then ready to be read.
+static i32 visitor(void) {
+    u32 tag = 0, io[2] = {T->F[RECV], next_guest(T->F, T->listener, T->guests, &tag)};
+    if (!io[1])
+        return 0;
+    Stream s;
+    i32 r = 0;
+    T->busy = 1;
+    if (hello(&s, io, &tag)) {
+        if (tag == TAG('H', 'V', 'I', 'D') && s.ws)
+            r = join(&s, io);
+        else if (T->cur || tag != TAG('H', '2', '6', '4'))
+            go_back(); // someone wants the other program, or another cast
+        else {
+            T->io[0][0] = io[0];
+            T->io[0][1] = io[1];
+            T->s[0] = s;
+            T->s[0].next = T->cur = &T->s[0];
+            T->s[0].io = T->io[0];
+            r = 1;
+        }
+    }
+    T->busy = 0;
+    if (!r)
+        hang_up(io[1], 1);
+    return r;
+}
 // CreateFile: opens the network and waits for the PC (30 seconds at most).
 __attribute__((used)) static u32 tv_open(const char *path, u32 player) {
     T->player = player;
-    T->sock = T->listener = T->over = 0;
-    u32 *F = T->F;
+    T->listener = T->over = T->busy = T->fresh = T->session = T->got = 0;
+    T->cur = 0;
+    for (volatile i32 i = 0; i < LANES; i++)
+        T->io[i][1] = 0;
+    no_guests(T->guests);
     if (!start_network())
         go_back();
-    Guest guests[GUESTS];
-    no_guests(guests);
     for (i32 k = 0; k < 1500 && !stopped(); k++) {
-        u32 tag = 0, one = 0x10000, c = next_guest(F, T->listener, guests, &tag);
-        if (!c) {
-            sleep_ms(20);
-            continue;
-        }
-        call_fn(F[SETOPT], 1, c, 0xffff, 0x1002, (u32)&one, 4);
-        T->io[0] = F[RECV];
-        T->io[1] = c;
-        Stream *s = &T->s;
-        s->next = s;
-        s->io = T->io;
-        s->ws = s->left = s->mi = 0;
-        char req[2000] __attribute__((aligned(4))), rep[900];
-        *(u32 *)req = tag;
-        i32 r = 2; // plain TCP
-        if (tag != TAG('H', '2', '6', '4') && tag != TAG('J', 'P', 'E', 'G'))
-            r = handshake(T->io, req, rep, "{\"mode\":\"h264\",\"cast\":6,\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\"}");
-        if (r == 0 || r == 1) {
-            u32 l = 0;
-            while (rep[l])
-                l++;
-            call_fn(F[SEND], 1, c, (u32)rep, l, 0, 0);
-        }
-        s->ws = r == 1;
-        if (r == 1 && !stream_read(&s, (u8 *)&tag, 4))
-            r = -1;
-        if (r > 0 && tag == TAG('H', '2', '6', '4')) {
-            T->sock = c;
+        if (visitor())
             return 0x360;
-        }
-        if (r > 0)
-            go_back(); // someone wants the other program
-        call_fn(F[SHUT], 1, c, 1, 0, 0, 0);
-        sleep_ms(30);
-        call_fn(F[CLOSE], 1, c, 0, 0, 0, 0);
+        sleep_ms(20);
     }
     go_back();
     return 0xffffffff;
@@ -146,21 +241,39 @@ __attribute__((used)) static u32 tv_size(u32 file, i32 *size) {
     size[0] = size[1] = -1;
     return 1;
 }
-// ReadFile: whatever has arrived.
+// ReadFile: whatever has arrived. When the connections are lost, the TV keeps its last picture while the PC comes back with
+// new ones; it then sends exactly what is missing, so the player never knows.
 __attribute__((used)) static u32 tv_read(u32 file, u8 *d, u32 n, u32 *got) {
-    Stream *s = &T->s;
     *got = 0;
     if (T->over)
         return 1; // the end of the file: the player asks again several times
-    if (s->ws && !next_message(s))
-        go_back(); // the PC has stopped: no need to play what is left
-    i32 g = some(T->sock, d, s->ws && s->left < n ? s->left : n);
-    if (g <= 0)
-        go_back();
-    if (s->ws)
-        unmask(s, d, g);
-    *got = g;
-    return 1;
+    for (;;) {
+        Stream *s = T->cur;
+        i32 g = 0;
+        if (!s->ws || next_message(s))
+            g = some(((u32 *)s->io)[1], d, s->ws && s->left < n ? s->left : n);
+        if (g > 0) {
+            if (s->ws)
+                unmask(s, d, g);
+            if (!s->left)
+                T->cur = s->next;
+            T->got += g;
+            *got = g;
+            return 1;
+        }
+        if (T->fresh) {
+            T->fresh = 0;
+            continue;
+        }
+        // closed by the PC, silent for too long, or a sender that cannot resume: no need to play what is left
+        if (!T->session || s->ws == 2 || T->error == SILENCE || stopped())
+            go_back();
+        i32 k = s->ws == 3 ? 1000 : 400; // 20 seconds if it said it would come back, else 8: the browser may have been closed
+        while (k-- && !stopped() && !visitor())
+            sleep_ms(20);
+        if (k < 0 || stopped())
+            go_back();
+    }
 }
 __attribute__((used)) static u32 tv_seek(u32 file) { return 0; }
 __attribute__((used)) static u32 tv_close(u32 file) {

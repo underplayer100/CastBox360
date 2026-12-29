@@ -2,16 +2,21 @@
 
 ## 4.9
 
-**Only the extension changes.** The Xbox program, the Android app and the PC tools stay the same.
+**The extension and the Xbox program both change.** For the Xbox part, copy the `CastBox360` folder of `CastBox360-xbox.zip` over the old one. The new extension also works with the old Xbox program, but without the two points marked (*). The Android app and the PC tools stay the same.
 
-**Fewer freezes: the extension now looks after the quality of service.** The sound always leaves first, then the smoothness, and last the finesse of the picture.
+**No more cuts**
 
-- **It measures what the network really takes** and sets the rate from that, from the first second. Before, it went down step by step while the TV was already waiting.
-- **Fewer pictures, but regular**: when the network is late, one picture in two leaves, then one in four. Before, all of them stopped at once.
-- **A bigger reserve when it is needed**: if the Wi-Fi stops several times, part of the delay is kept to hide the next hole, then given back when all is well.
-- **A cast that freezes for good starts again by itself**: after 8 seconds without any progress, the extension connects again.
+- **4 seconds ahead**: for a video in H.264, the Xbox now keeps 4 seconds in its memory. When the Wi-Fi stops for a moment, you see nothing. Choose **Live** in the extension if you prefer less delay.
+- **A lost connection is taken up where it stopped** (*): the TV goes on with its reserve while the extension connects again, and sends exactly what is missing. Before, the console started its program again.
+- **Three connections instead of one** (*), to go faster on a network with some delay.
+- **The extension looks after the quality of service**: the sound first, then the smoothness, and last the finesse of the picture. The rate follows what the network really takes, from the first second. When it is late, one picture in two leaves, then one in four, instead of none.
+- **A cast that freezes for good starts again by itself**, in JPEG too.
 - **1080p that is too heavy** for the computer or the network goes down to 720p. With H.264 it used to lose pictures until the end.
-- Lighter for the computer with 4:3 videos: the picture is no longer drawn a second time.
+
+**Lighter**
+
+- **New window**, simpler, light or dark like your browser. It asks the console it knows first, instead of the 254 addresses of your network each time.
+- 4:3 videos are no longer drawn a second time by the computer.
 
 ## 4.8.1
 

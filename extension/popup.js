@@ -1,5 +1,16 @@
 const $ = id => document.getElementById(id), msg = (k, ...a) => chrome.i18n.getMessage(k, a), say = t => $('status').textContent = t;
 
+// a row of choices behaves like a <select>: $('mode').value
+for (const id of ['mode', 'reserve', 'size']) {
+  const all = [...$(id).querySelectorAll('input')];
+  Object.defineProperty($(id), 'value', { get: () => all.find(i => i.checked).value, set: v => { for (const i of all) i.checked = i.value === v; } });
+}
+// the reserve only exists for a video sent in H.264
+function showReserve() {
+  $('reserve').hidden = $('mode').value !== 'video' || $('codec').value === 'jpeg';
+  $('reserveHint').textContent = msg($('reserve').value === 'smooth' ? 'hintSmooth' : 'hintLive');
+}
+
 async function currentTab() { return (await chrome.tabs.query({ active: true, currentWindow: true }))[0]; }
 
 function addConsole(x) {
@@ -18,7 +29,7 @@ async function lastConsole(ip, stopped) {
 }
 
 let scanning = null; // the search in progress
-async function search() {
+async function search(everywhere) {
   const mine = scanning = {}, stopped = () => scanning !== mine;
   $('search').disabled = true;
   $('list').replaceChildren();
@@ -26,6 +37,8 @@ async function search() {
   const { ip, ips = [] } = await chrome.storage.local.get(['ip', 'ips']), known = [...new Set([ip, ...ips].filter(Boolean))], found = new Set(known);
   let any = false;
   const add = x => { if (stopped()) return; any = true; found.add(x.ip); addConsole(x); };
+  // usually the console is one we know: asking the 254 addresses of the network each time would be a waste
+  if (!everywhere && known.length && (await Promise.all(known.map(async k => { const x = await probeXbox(k); if (x) add(x); return x; }))).some(Boolean)) { if (!stopped()) $('search').disabled = false; return; }
   // the consoles used before and the home network at the same time: one that is off must not make the others wait
   const near = [...new Set([...known.map(x => x.replace(/\d+$/, '')), '192.168.1.'])];
   await Promise.all([...known.map(async k => { const x = await lastConsole(k, stopped); if (x) add(x); }), scanForXbox(near, add, stopped)]);
@@ -40,15 +53,15 @@ async function cast(ip) {
   scanning = null; // no more search: the network is for the video
   $('search').disabled = false;
   try {
-    const { id: tab, width, height } = await currentTab(), mode = $('mode').value, size = $('size').value, codec = $('codec').value;
+    const { id: tab, width, height } = await currentTab(), mode = $('mode').value, size = $('size').value, codec = $('codec').value, reserve = $('reserve').value;
     const video = mode === 'video' ? await enlargeVideo(tab, true, size === '1080') : { shape: 0 };
     if (!video) throw new Error(msg('noVideo'));
     say(msg('testing'));
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab });
-    await chrome.storage.local.set({ ip, mode, size, codec, tab });
+    await chrome.storage.local.set({ ip, mode, size, codec, reserve, tab });
     if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument();
     await chrome.offscreen.createDocument({ url: 'cast.html', reasons: ['USER_MEDIA'], justification: 'Send the tab to the Xbox 360' });
-    const r = await chrome.runtime.sendMessage({ to: 'cast', streamId, ip, size, codec, shape: video.shape, view: width / height });
+    const r = await chrome.runtime.sendMessage({ to: 'cast', streamId, ip, size, codec, reserve, shape: video.shape, view: width / height });
     if (r && r.error) throw new Error(r.error === 'refused' ? msg('refused') : r.error); // the hidden page cannot translate
     await playVideo(tab); // the console is ready: the video starts again, nothing is lost
     say(msg('casting') + (r && (r.hd || r.h264) ? ` ${r.hd ? '1080p' : '720p'} ${r.h264 ? 'H.264' : 'JPEG'}.` : '') + (r && r.level ? ' ' + msg('net_' + r.level) : '') + (r && r.warning ? ' ' + msg(r.warning) : ''));
@@ -76,11 +89,16 @@ async function checkUpdate() {
 async function start() {
   checkUpdate();
   document.querySelectorAll('[data-i18n]').forEach(e => e.textContent = msg(e.dataset.i18n));
-  const { mode, size, codec } = await chrome.storage.local.get(['mode', 'size', 'codec']);
+  $('codec').ariaLabel = msg('codec');
+  $('version').textContent = chrome.runtime.getManifest().version;
+  const { mode, size, codec, reserve } = await chrome.storage.local.get(['mode', 'size', 'codec', 'reserve']);
   if (mode === 'video' || mode === 'tab') $('mode').value = mode;
   if (size === '720' || size === '1080') $('size').value = size;
   if (['auto', 'h264', 'jpeg'].includes(codec)) $('codec').value = codec;
-  $('search').onclick = search;
+  if (reserve === 'smooth' || reserve === 'live') $('reserve').value = reserve;
+  showReserve();
+  document.onchange = showReserve;
+  $('search').onclick = () => search(true);
   $('stop').onclick = async () => { $('stop').hidden = true; say(msg('stopped')); await chrome.offscreen.closeDocument(); await restorePage(); search(); };
   if (await chrome.offscreen.hasDocument()) { $('stop').hidden = false; say(msg('casting')); } else search();
 }

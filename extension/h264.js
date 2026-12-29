@@ -44,36 +44,39 @@ function splitParts(b) {
 // Asks the console for one of its two programs, and waits until it is there.
 async function consoleMode(ip, mode) {
   const end = Date.now() + 30000;
-  for (let asked = false; Date.now() < end; await wait(300)) {
+  for (let asked = ''; Date.now() < end; await wait(300)) {
     const info = await probeXbox(ip, 2000);
     if (!info) continue;
-    if ((info.mode || 'jpeg') === mode) return info;
-    if (asked) continue;
+    if ((info.mode || 'jpeg') === mode && !info.busy) return info;
+    const word = mode === 'h264' && !info.busy ? 'H264' : 'JPEG'; // busy: it still waits for a cast that was lost, so it starts afresh
+    if (asked === word) continue;
     const w = new WebSocket(`ws://${ip}:${PORT}/`);
-    asked = await new Promise(r => { w.onopen = () => { w.send(new TextEncoder().encode(mode === 'h264' ? 'H264' : 'JPEG')); r(true); }; w.onerror = () => r(false); });
+    if (await new Promise(r => { w.onopen = () => { w.send(new TextEncoder().encode(word)); r(true); }; w.onerror = () => r(false); })) asked = word;
   }
   throw new Error('refused');
 }
+
+const LANES = 3, PIECE = 16384, MEMORY = 16e6; // connections, size of a piece, and how much is kept to be sent again
 
 class H264Sender {
   constructor(ip, onEnd, hd, delay) {
     this.ip = ip; this.onEnd = onEnd; this.hd = hd; this.delay = delay;
     [this.width, this.height] = hd ? [1920, 1080] : [1280, 720];
     this.fps = hd ? 30 : 60; // what the graphics chip of the console can follow
-    this.limit = this.most = hd ? 14e6 : 10e6; this.bitrate = hd ? 9e6 : 7e6;
+    this.limit = this.most = hd ? 14e6 : 10e6; this.bitrate = this.aim = hd ? 9e6 : 7e6;
+    if (this.delay > 2000) this.bitrate *= 0.5; // a big reserve leaves at once: make it light, a slow network must swallow it too
     this.shown = this.skipped = this.bytes = this.samples = this.repairs = 0;
     this.held = []; this.lastChange = 0; this.lag = 0; this.caught = 0; this.played = 0; this.packets = 0; this.refused = 0;
+    this.lanes = []; this.lane = 0; this.log = []; this.logged = 0; this.linking = false; this.gone = 0; this.resumed = 0;
     this.given = 0; this.history = []; this.thinned = 0; this.turn = 0; this.holes = []; this.spare = 0; this.stalled = 0;
   }
   async start() {
     this.canvas = new OffscreenCanvas(this.width, this.height);
     this.draw = this.canvas.getContext('2d', { alpha: false, desynchronized: true });
-    await Promise.all([consoleMode(this.ip, 'h264'), this.chooseEncoder()]); // both take a few seconds
-    this.ws = new WebSocket(`ws://${this.ip}:${PORT}/`);
-    this.ws.binaryType = 'arraybuffer';
-    await new Promise((ok, fail) => { this.ws.onopen = ok; this.ws.onerror = () => fail(new Error('refused')); setTimeout(() => fail(new Error('timeout')), 10000); });
-    this.ws.send(new TextEncoder().encode('H264'));
-    this.ws.onclose = e => this.end(e.code, e.reason);
+    const [info] = await Promise.all([consoleMode(this.ip, 'h264'), this.chooseEncoder()]); // both take a few seconds
+    this.session = info.cast >= 7 ? 1 + Math.floor(Math.random() * 0xfffffffe) : 0; // 0: an older console, with one connection and no way to resume
+    this.room = (info.cast >= 7 ? 10000 : 4700) - this.delay; // an older console keeps 300 pictures at most, 5 seconds
+    await this.connect(10000);
     this.t0 = performance.now();
     this.timer = setInterval(() => { this.fillSilence(); this.adapt(performance.now()); }, 100);
   }
@@ -83,10 +86,82 @@ class H264Sender {
     this.closed = `${code} ${reason} ${this.lastError || ''}`.trim();
     clearInterval(this.timer);
     if (this.encoder && this.encoder.state !== 'closed') this.encoder.close();
+    this.lanes.forEach(w => w.close());
     if (this.onEnd) this.onEnd(code);
   }
-  // Gives this connection up at once: closing it politely would wait for a network that no longer answers
-  drop(why) { this.end(0, why); this.ws.close(); }
+  // Gives this cast up at once: waiting for a polite end would need a network that still answers
+  drop(why) { this.end(0, why); }
+  stop() { this.end(1000, 'stopped'); }
+  // Opens the connections. The console never lets more than 64 KB wait on each one, so three of them go through a network with
+  // some delay. Returns how many bytes of the film the console already has.
+  async connect(ms) {
+    const all = []; let late = false, timer;
+    const open = () => new Promise((ok, fail) => {
+      const w = new WebSocket(`ws://${this.ip}:${PORT}/`);
+      w.binaryType = 'arraybuffer'; all.push(w);
+      w.onopen = () => late ? w.close(4001, 'back') : ok(w); w.onerror = () => fail(new Error('refused'));
+    });
+    const word = (name, n) => { const v = new DataView(new ArrayBuffer(12)); [tag(name), this.session, n].forEach((x, i) => v.setUint32(4 * i, x)); return v.buffer; };
+    const work = async () => {
+      const first = await open();
+      if (!this.session) { first.send(new TextEncoder().encode('H264')); return 0; }
+      const answer = new Promise((ok, fail) => {
+        first.onmessage = e => { const v = new DataView(e.data); if (v.byteLength === 5 && v.getUint8(0) === 9) ok(v.getUint32(1)); };
+        first.onclose = () => fail(new Error('refused'));
+      });
+      answer.catch(() => {});
+      first.send(word('HVID', LANES));
+      await Promise.all(Array.from({ length: LANES - 1 }, async (_, i) => (await open()).send(word('LANE', i + 1))));
+      return answer;
+    };
+    try {
+      const at = await Promise.race([work(), new Promise((_, fail) => { timer = setTimeout(() => fail(new Error('timeout')), ms); })]);
+      if (this.over) throw new Error('stopped');
+      this.lanes = all; this.ws = all[0]; this.lane = 0;
+      for (const w of all) w.onclose = e => this.lost(e);
+      return at;
+    } catch (e) { late = true; for (const w of all) { w.onclose = null; w.close(4001, 'back'); } throw e; } finally { clearTimeout(timer); }
+  }
+  lost(e) {
+    if (this.over) return;
+    if (this.session && e.code !== 4000) this.relink(`closed ${e.code}`); else this.end(e.code, e.reason);
+  }
+  // The connections are lost, but the console keeps its last picture for a while: come back with new ones, and send from the byte it asks for
+  async relink(why) {
+    if (this.linking || this.over) return;
+    this.gone = this.given - this.waiting; this.linking = true;
+    for (const w of this.lanes) { w.onclose = null; w.close(4001, 'back'); } // 4001: I will be back
+    if (this.onTrouble) this.onTrouble('network, ' + why);
+    for (const end = performance.now() + 19000; !this.over && performance.now() < end; await wait(150)) {
+      const info = await probeXbox(this.ip, 1500);
+      if (this.over) return;
+      if (!info) continue;
+      if (info.mode !== 'h264' || !info.busy) break; // it gave up too
+      let at;
+      try { at = await this.connect(4000); } catch { continue; }
+      if (!this.again(at)) break;
+      this.linking = false; this.resumed++;
+      return;
+    }
+    this.linking = false;
+    this.end(0, 'network, ' + why);
+  }
+  // at: what the console has, on 32 bits
+  again(at) {
+    let missing = (this.given - at) >>> 0;
+    if (missing > this.logged) return false;
+    const parts = [];
+    for (let i = this.log.length - 1; missing > 0; i--) { const b = this.log[i]; parts.push(missing < b.length ? b.subarray(b.length - missing) : b); missing -= b.length; }
+    parts.reverse().forEach(b => this.out(b));
+    this.history = []; this.progress = performance.now();
+    return true;
+  }
+  // each piece goes to the next connection, so all of them work at the same time
+  out(b) {
+    const piece = this.lanes.length > 1 ? PIECE : b.length;
+    for (let o = 0; o < b.length; o += piece) this.lanes[this.lane++ % this.lanes.length].send(b.subarray(o, o + piece));
+  }
+  get live() { return !this.over && (this.linking || (!!this.ws && this.ws.readyState === 1)); }
   config(hardware) {
     return { codec: this.hd ? 'avc1.640028' : 'avc1.640020', width: this.width, height: this.height, bitrate: Math.round(this.bitrate), framerate: this.fps, latencyMode: 'realtime', bitrateMode: this.rateMode, hardwareAcceleration: hardware, avc: { format: 'annexb' } };
   }
@@ -106,7 +181,7 @@ class H264Sender {
     }
     throw new Error('no H.264');
   }
-  get waiting() { return this.ws.bufferedAmount; }
+  get waiting() { return this.linking ? this.given - this.gone : this.lanes.reduce((n, w) => n + w.bufferedAmount, 0); }
   // the console starts reading at once, but the pictures and the sound of the first moments leave together: that is its reserve
   send(b) {
     this.bytes += b.length;
@@ -115,7 +190,13 @@ class H264Sender {
       if (performance.now() - this.t0 < this.delay) return;
       b = bytes(...this.held); this.held = null;
     }
-    if (this.ws.readyState === 1) { this.ws.send(b); this.given += b.length; }
+    if (!this.live) return;
+    this.given += b.length;
+    if (this.session) {
+      this.log.push(b); this.logged += b.length;
+      while (this.logged - this.log[0].length > MEMORY) this.logged -= this.log.shift().length;
+    }
+    if (!this.linking) this.out(b);
   }
   // When the picture must be shown, in microseconds. The browser gives us the pictures at irregular moments: two of them would
   // fall in the same refresh of the TV, and the console would drop one. So we use the moment of the capture, on a grid of 1/60 s.
@@ -131,7 +212,7 @@ class H264Sender {
   sendFrame(f, z) {
     const now = performance.now();
     if (this.encoder.encodeQueueSize > 2) { if (!this.stuck) this.stuck = now; else if (now - this.stuck > 1500) this.renew('stuck'); } else this.stuck = 0;
-    if (this.over || this.ws.readyState !== 1 || this.encoder.state !== 'configured' || this.encoder.encodeQueueSize > 2) { this.watchComputer(now, this.encoder.encodeQueueSize > 2); f.close(); this.skipped++; return false; }
+    if (!this.live || this.encoder.state !== 'configured' || this.encoder.encodeQueueSize > 2) { this.watchComputer(now, this.encoder.encodeQueueSize > 2); f.close(); this.skipped++; return false; }
     this.watchComputer(now, false);
     const one = this.oneIn(now);
     if (!one || this.turn++ % one) { f.close(); this.skipped++; this.thinned++; return false; }
@@ -190,7 +271,7 @@ class H264Sender {
     if (this.stalled && now - this.stalledAt > 1000) {
       if (this.stalled > 150) {
         this.holes = [...this.holes.filter(t => now - t < 180000), now];
-        this.spare = Math.min(1500, Math.max(this.spare, (this.holes.length - (this.delay < 600 ? 1 : 0)) * 400)); // a whole tab is used live: be patient once
+        this.spare = Math.min(1500, this.room === undefined ? 1500 : this.room, Math.max(this.spare, (this.holes.length - (this.delay < 600 ? 1 : 0)) * 400)); // a whole tab is used live: be patient once
       }
       this.stalled = 0;
     }
@@ -228,16 +309,16 @@ class H264Sender {
     this.stuck = 0;
     this.renewed = [...(this.renewed || []).filter(t => now - t < 60000), now];
     if (this.onTrouble) this.onTrouble(why);
-    if (this.ws.readyState !== 1) return;
-    if (this.renewed.length > 6) { this.ws.close(); return; }
+    if (!this.live) return;
+    if (this.renewed.length > 6) { this.drop('encoder'); return; }
     if (this.renewed.length > 3) { this.hardware = 'prefer-software'; this.fps = 30; if (this.onHalfRate) this.onHalfRate(); }
     if (this.encoder.state !== 'closed') this.encoder.close();
     this.started = false; // begins with a whole picture
-    try { this.newEncoder(); } catch (e) { this.lastError = String(e); this.ws.close(); }
+    try { this.newEncoder(); } catch (e) { this.lastError = String(e); this.drop('encoder'); }
   }
   // two Float32Array (left, right) at 48 kHz
   sendAudio(l, r) {
-    if (!this.t0 || this.over || this.ws.readyState !== 1) return;
+    if (!this.t0 || !this.live) return;
     // the clock of the sound is the one the console follows: pictures are stamped with it
     const behind = this.behindBy();
     this.catching = behind > this.spare + (this.catching ? 100 : 400);
@@ -281,24 +362,26 @@ class H264Sender {
   // Which pictures leave: 1 = all, 2 = one in two... 0 = none. Fewer pictures, but regular, long before the TV has nothing to show
   oneIn() {
     const second = this.bitrate / 8 + 192000, late = this.waiting / Math.max(second, this.speed || 0), r = this.delay / 1000;
-    if (!this.settled) return late > 3 ? 0 : late > 1.2 * r ? 2 : 1;
-    return late < 0.4 * r ? 1 : late < r ? 2 : late < 2 * r ? 4 : late < 3 ? 12 : 0;
+    if (!this.settled) return late > Math.max(3, r + 1.5) ? 0 : late > 1.2 * r ? 2 : 1;
+    return late < Math.max(0.4 * r, r - 1.2) ? 1 : late < r ? 2 : late < r + 0.7 ? 4 : late < r + 2.3 ? 12 : 0;
   }
   // The rate follows what the network takes. Wi-Fi often stops for a second: one step down is enough then, and the quality comes
   // back right after. Only a network that stays slow lowers it for good.
   adapt(now) {
     this.measure(now);
-    if (now - this.progress > 8000) { this.drop('network blocked'); return; } // it will not come back by itself
+    // Nothing moves any more. Coming back costs nothing with a console that resumes; an older one has to start its program again
+    if (!this.linking && now - this.progress > (this.session ? 2000 : 8000)) { if (this.session) this.relink('blocked'); else { this.drop('network blocked'); return; } }
     const second = this.bitrate / 8;
     if (!this.settled) { // the first moments: the reserve is still leaving, but its speed already tells what this network can do
       const room = Math.max(1.5e6, (this.speed - 192000) * 8 * 0.8);
       if (this.speed && this.steady && room < this.bitrate * 0.92) { this.most = room; this.setRate(room, now); }
       return;
     }
-    const full = !this.held && this.waiting > second * 0.35, calm = this.waiting < second * 0.1;
+    const full = !this.held && this.waiting > second * Math.max(0.35, this.delay / 4000), calm = this.waiting < second * 0.1;
     if (!calm) this.lastBusy = now;
     const quiet = now - (this.lastBusy || 0);
     let to = 0;
+    if (this.aim && (full || calm)) { if (calm) this.setRate(Math.min(this.most, this.aim), now); this.aim = 0; } // the reserve has arrived
     if (full && now - this.lastChange > (this.before ? 1000 : 300) && !(this.speed > 1.3 * (second + 192000))) { // (it is already emptying)
       const room = Math.max(1.5e6, (this.speed - 192000) * 8 * 0.8); // without the sound, and with a margin
       if (now - (this.cameBack || -1e9) < 8000) this.most = Math.max(1.5e6, this.bitrate * 0.9); // it was too much for this network

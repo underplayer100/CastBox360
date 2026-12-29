@@ -2,30 +2,53 @@
 <html>
 <meta charset="utf-8">
 <style>
-  body { width: 270px; margin: 0; padding: 14px; font: 14px system-ui; background: #14122a; color: #eee }
-  h1 { font-size: 16px; margin: 0 0 10px }
-  button, select { width: 100%; padding: 9px; margin: 5px 0; border: 0; border-radius: 8px; font: inherit; background: #2c2856; color: #fff; cursor: pointer }
-  button.go { background: #107c10 }
-  button:disabled { opacity: .5 }
-  label { display: block; margin-top: 8px; color: #aab }
-  #update { display: block; margin-top: 8px; color: #7ce07c }
-  #update[hidden] { display: none }
-  #status { margin-top: 8px; color: #fb3; min-height: 18px }
+  :root { color-scheme: dark; --back: #15171b; --box: #22262c; --on: #3a4149; --text: #f1f3f4; --soft: #a3abb3; --green: #107c10; --link: #7ed07e; --red: #ff8a80 }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light; --back: #fff; --box: #edf0f2; --on: #fff; --text: #1b1f23; --soft: #59626b; --link: #0b6a0b; --red: #b3261e } }
+  * { box-sizing: border-box }
+  [hidden] { display: none !important }
+  body { width: 300px; margin: 0; padding: 14px; font: 14px/1.35 system-ui; background: var(--back); color: var(--text) }
+  header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-weight: 600; font-size: 15px }
+  header img { width: 22px; height: 22px }
+  header small { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--soft) }
+  button { width: 100%; min-height: 38px; padding: 8px 12px; border: 0; border-radius: 8px; font: inherit; color: var(--text); background: var(--box); cursor: pointer }
+  button:disabled { opacity: .55; cursor: default }
+  button.go { margin-bottom: 8px; font-weight: 600; background: var(--green); color: #fff }
+  #stop { color: var(--red); font-weight: 600 }
+  #status { min-height: 19px; margin: 10px 0 2px; color: var(--soft) }
+  fieldset { min-width: 0; margin: 10px 0 0; padding: 0; border: 0 }
+  legend { padding: 0 0 4px; font-size: 12px; color: var(--soft) }
+  .choice { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--box) }
+  .choice label { flex: 1; cursor: pointer }
+  .choice input { position: absolute; opacity: 0 }
+  .choice span { display: block; padding: 6px 4px; border-radius: 6px; text-align: center }
+  .choice input:checked + span { background: var(--on); font-weight: 600 }
+  button:focus-visible, summary:focus-visible, select:focus-visible, a:focus-visible, .choice input:focus-visible + span { outline: 2px solid var(--link); outline-offset: 1px }
+  .hint { margin: 4px 0 0; font-size: 12px; color: var(--soft) }
+  details { margin-top: 12px }
+  summary { font-size: 12px; color: var(--soft); cursor: pointer }
+  select { width: 100%; margin-top: 6px; padding: 8px; border: 0; border-radius: 8px; font: inherit; color: var(--text); background: var(--box) }
+  #update { display: block; margin-top: 12px; color: var(--link) }
 </style>
-<h1>CastBox360</h1>
+<header><img src="icon.png" alt="">CastBox360<small id="version"></small></header>
 <div id="list"></div>
-<button id="search" data-i18n="searchAgain"></button>
-<label><span data-i18n="send"></span>
-  <select id="mode"><option value="video" data-i18n="videoOnly"></option><option value="tab" data-i18n="wholeTab"></option></select>
-</label>
-<label><span data-i18n="picture"></span>
-  <select id="size"><option value="720" data-i18n="size720"></option><option value="1080" data-i18n="size1080"></option></select>
-</label>
-<label><span data-i18n="codec"></span>
-  <select id="codec"><option value="auto" data-i18n="codecAuto"></option><option value="h264" data-i18n="codecH264"></option><option value="jpeg" data-i18n="codecJpeg"></option></select>
-</label>
 <button id="stop" data-i18n="stop" hidden></button>
-<div id="status"></div>
+<button id="search" data-i18n="searchAgain"></button>
+<div id="status" role="status"></div>
+<fieldset id="mode"><legend data-i18n="send"></legend><div class="choice">
+  <label><input type="radio" name="mode" value="video" checked><span data-i18n="videoOnly"></span></label>
+  <label><input type="radio" name="mode" value="tab"><span data-i18n="wholeTab"></span></label>
+</div></fieldset>
+<fieldset id="reserve"><legend data-i18n="reserve"></legend><div class="choice">
+  <label><input type="radio" name="reserve" value="smooth" checked><span data-i18n="reserveSmooth"></span></label>
+  <label><input type="radio" name="reserve" value="live"><span data-i18n="reserveLive"></span></label>
+</div><p class="hint" id="reserveHint"></p></fieldset>
+<fieldset id="size"><legend data-i18n="picture"></legend><div class="choice">
+  <label><input type="radio" name="size" value="720" checked><span data-i18n="size720"></span></label>
+  <label><input type="radio" name="size" value="1080"><span data-i18n="size1080"></span></label>
+</div></fieldset>
+<details><summary data-i18n="advanced"></summary>
+  <select id="codec"><option value="auto" data-i18n="codecAuto"></option><option value="h264" data-i18n="codecH264"></option><option value="jpeg" data-i18n="codecJpeg"></option></select>
+</details>
 <a id="update" href="https://github.com/underplayer100/CastBox360#update" target="_blank" hidden></a>
 <script src="common.js"></script>
 <script src="tab.js"></script>

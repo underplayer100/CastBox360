@@ -8,7 +8,7 @@ chrome.runtime.onMessage.addListener((m, _, reply) => {
   return true;
 });
 
-async function run({ streamId, ip, shape: s, view: v, size, codec }) {
+async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
   view = v; shape = s;
   let info = null;
   for (const end = Date.now() + 25000; !(info = await probeXbox(ip, 3000)) && Date.now() < end;) await wait(500); // it may be coming back from another cast
@@ -25,19 +25,19 @@ async function run({ streamId, ip, shape: s, view: v, size, codec }) {
   // one connection to the console, ready to receive; over() is called when it ends
   let level, big = hd; // big: 1080p, until it proves too heavy
   const connect = async over => {
-    const x = h264 ? new H264Sender(ip, over, big, shape ? 700 : 500) : new XboxSender(ip, over, big);
+    const x = h264 ? new H264Sender(ip, over, big, !shape ? 500 : reserve === 'live' ? 700 : 4000) : new XboxSender(ip, over, big);
     if (hd && h264) x.fps = 30; // the capture was opened for that
     x.pieces = !!info && info.cast >= 5;
     try {
       if (h264) await x.start();
       else { await x.open; if (info && info.cast >= 4) await x.join(3); level = await x.adapt(!!shape, info && info.cast >= 3); }
-    } catch (e) { if (x.ws) x.ws.close(); throw e; }
+    } catch (e) { x.stop(); throw e; }
     // 720p after all: Chrome makes the picture smaller by itself, much faster than we would
     x.onSmaller = () => track.applyConstraints({ width: { max: Math.round(width * 1280 / 1920) }, height: { max: Math.round(width * 1280 / 1920 * 9 / 32) * 2 } }).catch(() => {});
     if (hd && !x.hd) x.onSmaller();
     x.onHalfRate = () => track.applyConstraints({ frameRate: { max: 30 } }).catch(() => {});
     if (h264 && !hd && x.fps <= 30) x.onHalfRate();
-    x.onTrouble = why => chrome.runtime.sendMessage({ to: 'background', lost: 'encoder, ' + why }).catch(() => {});
+    x.onTrouble = why => chrome.runtime.sendMessage({ to: 'background', lost: /^network/.test(why) ? why : 'encoder, ' + why }).catch(() => {});
     return x;
   };
   let x = null; // null while there is no connection
@@ -52,7 +52,7 @@ async function run({ streamId, ip, shape: s, view: v, size, codec }) {
         const y = await connect(over);
         x = stats.x = y; since = performance.now();
         ready();
-        track.onended = () => y.ws.close();
+        track.onended = () => y.stop();
         const code = await gone;
         why = `${y.closed || code || 'closed'}`;
         if (code === 4000) break; // stopped with the controller

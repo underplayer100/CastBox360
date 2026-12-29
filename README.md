@@ -63,7 +63,7 @@ Always start **CastBox360** on the Xbox first. The TV shows *Waiting for your PC
 
 | I want to send... | Do this |
 | --- | --- |
-| a video from a web page | click the extension, choose **Just the video**, then click your console |
+| a video from a web page | click the extension, choose **The video**, then click your console |
 | a whole tab | click the extension, choose **The whole tab**, then click your console |
 | my whole screen | double-click `pc\Cast my screen.bat` |
 | a video file | drop it on `pc\Send a video.bat` |
@@ -148,8 +148,10 @@ You can choose how the picture is sent, in the extension, in the app and when yo
 | Encoding | Good for | Good to know |
 | --- | --- | --- |
 | **Automatic** | everybody | H.264 for a video, JPEG for a tab, a phone or a PC screen |
-| **H.264** | films, videos, slow Wi-Fi | finer picture, 3 times less network. Up to 60 fps in 720p and 30 in 1080p, and the TV is 0.5 to 2 seconds late |
+| **H.264** | films, videos, slow Wi-Fi | finer picture, 3 times less network. Up to 60 fps in 720p and 30 in 1080p, and the TV is 0.5 to 2 seconds late (about 5 seconds with **No cuts**) |
 | **JPEG** | games, using the PC on the TV | the shortest delay, up to 60 fps |
+
+**No cuts** (in the extension, for a video in H.264) keeps 4 seconds ahead in the memory of the Xbox: when the Wi-Fi stops for a moment, you see nothing. Choose **Live** if you prefer less delay.
 
 With H.264 the TV shows another screen for about 3 seconds at the start: the console is starting its video decoder. It goes back to CastBox360 by itself at the end.
 Video files sent with `Send a video.bat` still use JPEG. When you cast the whole phone in H.264, the black bars on its sides are not removed.

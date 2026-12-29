@@ -45,6 +45,7 @@ class XboxSender {
   }
   // Gives this connection up at once: closing it politely would wait for a network that no longer answers
   drop(why) { this.end(0, why); this.ws.close(); }
+  stop() { this.ws.close(); }
   // Without this, a network or an encoder that stops for good would freeze the picture for ever
   guard(now) {
     const { waiting } = this;

@@ -183,6 +183,8 @@ def graft_player(data, code):
     x.put(0x8224b7d8, 0x38e00000 | 1920, 0x38e00000 | 1280)
     x.put(0x8224b7dc, 0x38c00000 | 1080, 0x38c00000 | 720)
     x.put(0x8224b800, NOP, 0x917f002c)      # EnableAutoDepthStencil stays 0
+    # it may keep 900 pictures ahead instead of 300: 15 seconds at 60 pictures per second, to get over the holes of the network
+    x.put(0x82254d38, 0x2b0b0000 | 900, 0x2b0b0000 | 300)
     at = PLAYER_START - x.offset
     assert not any(x.b[at:PLAYER_END - x.offset]) and not any(x.b[0x82dcfa40 - x.offset:0x82dcfc00 - x.offset])
     x.b[at:at + len(code)] = code

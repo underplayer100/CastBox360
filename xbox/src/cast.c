@@ -257,8 +257,8 @@ static i32 answer_http(State *E, u32 *io, u32 first) {
     Audio *S = E->S;
     char req[2000], rep[900], inf[600];
     *(u32 *)req = first;
-    char *z = put_str(inf, "{\"mode\":\"jpeg\",\"cast\":"); // 4 or more: 1080p, 5: messages can be cut in pieces, 6: H.264
-    z = put_num(z, E->can_hd ? 6 : 3);
+    char *z = put_str(inf, "{\"mode\":\"jpeg\",\"cast\":"); // 4 or more: 1080p, 5: messages can be cut in pieces, 6: H.264, 7: H.264 that can resume
+    z = put_num(z, E->can_hd ? 7 : 3);
     z = put_str(z, ",\"name\":\"Xbox 360\",\"nom\":\"Xbox 360\",\"output\":\"");
     z = put_num(z, E->out_w);
     z = put_str(z, "x");

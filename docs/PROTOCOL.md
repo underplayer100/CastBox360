@@ -2,7 +2,7 @@
 
 The console listens on TCP port **7360**. All numbers are 32-bit big-endian. The same port accepts:
 
-- **HTTP**: any plain request returns a small JSON status (`cast` is the version, 3 or more has the speed test, 4 or more accepts 1080p and `VOIE` on WebSockets, 5 accepts messages cut in pieces, 6 has H.264). `mode` is `jpeg` or `h264`, see the end of this page. Used to find the console.
+- **HTTP**: any plain request returns a small JSON status (`cast` is the version, 3 or more has the speed test, 4 or more accepts 1080p and `VOIE` on WebSockets, 5 accepts messages cut in pieces, 6 has H.264, 7 can resume an H.264 cast that was cut). `mode` is `jpeg` or `h264`, see the end of this page. Used to find the console.
 - **WebSocket**: used by the browser extension. The messages below are sent as binary data.
 - **Raw TCP**: the messages below, directly.
 
@@ -48,7 +48,18 @@ The H.264 decoder is a second program, `h264.xex`, on the same port. To use it:
 3. Send a live **Matroska** file on this single connection, cut as you like: H.264 (`V_MPEG4/ISO/AVC`, up to 1280x720 at 60 fps or 1920x1080 at 30 fps) and 48 kHz stereo 16-bit little-endian sound (`A_PCM/INT/LIT`). Segment of unknown size, one block per cluster.
 4. Close the connection: the console goes back to the normal program.
 
-The console follows the clock of the **sound**, so there must always be some, even silent, and the pictures must be stamped with the same clock. Send the first 0.3 to 1 second at once: this is the reserve that hides the dips of the network. There are no answers.
+The console follows the clock of the **sound**, so there must always be some, even silent, and the pictures must be stamped with the same clock. Send the first 0.3 to 1 second at once: this is the reserve that hides the dips of the network. There are no answers. The console keeps up to 900 pictures ahead (300 before version 7), so a reserve of 4 seconds is fine for a film.
+
+### Several connections, and resuming (version 7, WebSocket only)
+
+Instead of `H264` in step 2:
+
+1. Choose a session number, 32 bits, not zero. Open 1 to 3 connections. On the first one send `HVID`, the session, then the number of connections. On each of the others send `LANE`, the session, then its rank (1, 2). All the numbers are big-endian.
+2. The first connection receives 5 bytes: `9`, then how many bytes of the film the console already has (0 for a new cast, modulo 2^32).
+3. Send the film from that byte, one message on each connection in turn, starting with the first. Pieces of 16 KB work well.
+4. If the connections are lost, or nothing moves any more, close them with the code 4001 ("I will be back") and start again at step 1 with the **same session**. The TV goes on with its reserve, then keeps its last picture, for 20 seconds after a 4001, or 8 seconds after an accident. So keep the last 10 seconds of the film in memory.
+
+During a cast, the status has `"busy":1`. It is only answered while the console waits for data.
 
 `JPEG` instead of `H264` in step 2 goes back to the normal program. So do 30 seconds without a sender, or 15 seconds without data.
 
