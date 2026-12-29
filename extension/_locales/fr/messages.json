@@ -35,6 +35,9 @@
   "casting": {
     "message": "Diffusion en cours. Tu peux fermer cette fenêtre."
   },
+  "applying": {
+    "message": "Réglages en cours : la télé revient dans quelques secondes…"
+  },
   "stopped": {
     "message": "Diffusion arrêtée."
   },

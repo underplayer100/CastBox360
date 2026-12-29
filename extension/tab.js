@@ -19,9 +19,10 @@ function sharper(wanted) {
   if (all.length && (now < 0 || now > i)) { p.setPlaybackQualityRange(all[i], all[i]); p.castBox = true; }
 }
 const playVideo = tabId => inPage(tabId, () => window.castBox && window.castBox.play()).catch(() => {});
+const holdVideo = tabId => inPage(tabId, () => window.castBox && window.castBox.hold()).catch(() => {});
 async function restorePage() {
   const { tab } = await chrome.storage.local.get('tab');
   if (!tab) return;
-  await inPage(tab, () => window.castBox && window.castBox.restore()).catch(() => {});
+  await inPage(tab, () => { if (window.castBox) { window.castBox.play(); window.castBox.restore(); } }).catch(() => {});
   await inPage(tab, () => { const p = document.querySelector('.html5-video-player'); if (p && p.castBox) { p.setPlaybackQualityRange('auto', 'auto'); p.castBox = false; } }, null, [], 'MAIN').catch(() => {});
 }

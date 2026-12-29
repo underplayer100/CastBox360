@@ -1,47 +1,77 @@
 // Hidden page that captures the tab and sends it to the console.
 let view = 0, shape = 0; // width / height of the tab, and of the video when only the video is sent
+let change = null; // applies new settings to the cast in progress
 chrome.runtime.onMessage.addListener((m, _, reply) => {
   if (m.to !== 'cast') return;
   if (m.resized) { view = m.view; return; }
+  if (m.settings) { if (m.shape !== undefined) shape = m.shape; if (change) change(m.settings).then(reply, e => reply({ error: e.message })); else reply({ error: 'refused' }); return true; }
   if (!m.streamId) { shape = m.shape; return; } // another video, or an advert, with another shape
   run(m).then(reply, e => reply({ error: e.message }));
   return true;
 });
+const tell = m => chrome.runtime.sendMessage({ to: 'background', ...m }).catch(() => {});
+// The console, as soon as it answers: it may be coming back from another cast
+async function found(ip, ms) {
+  for (const end = Date.now() + ms; Date.now() < end; await wait(500)) { const x = await probeXbox(ip, 3000); if (x) return x; }
+  return null;
+}
 
+// wanted: the settings {size, codec, reserve}. They may change during the cast
 async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
   view = v; shape = s;
-  let info = null;
-  for (const end = Date.now() + 25000; !(info = await probeXbox(ip, 3000)) && Date.now() < end;) await wait(500); // it may be coming back from another cast
+  let wanted = { size, codec, reserve }, info = await found(ip, 25000);
   if (!info) { setTimeout(() => window.close(), 300); throw new Error('refused'); }
-  // automatic: H.264 for a video (lighter and finer), JPEG for a whole tab (it arrives sooner)
   const smallPC = (navigator.hardwareConcurrency || 8) <= 4; // its video chip works, not its processor
-  const canH264 = !!info && info.cast >= 6 && typeof VideoEncoder === 'function', h264 = canH264 && (codec === 'h264' || (codec === 'auto' && (!!shape || smallPC)));
-  if (info && info.mode === 'h264' && !h264) info = await consoleMode(ip, 'jpeg');
-  const hd = size === '1080' && !!info && info.cast >= 4;
-  const width = Math.min(hd ? 2560 : 1920, Math.round((hd ? 1920 : 1280) * Math.max(1, (v || 16 / 9) / (shape || v || 16 / 9)) / 2) * 2);
+  let tooBig = false; // 1080p proved too heavy
+  // automatic: H.264 for a video (lighter and finer), JPEG for a whole tab (it arrives sooner)
+  const choose = () => {
+    const can = info.cast >= 6 && typeof VideoEncoder === 'function', h264 = can && (wanted.codec === 'h264' || (wanted.codec === 'auto' && (!!shape || smallPC)));
+    return { h264, hd: wanted.size === '1080' && info.cast >= 4 && !tooBig, delay: !h264 ? 0 : !shape ? 500 : wanted.reserve === 'live' ? 700 : 4000 };
+  };
+  const wide = hd => Math.min(hd ? 2560 : 1920, Math.round((hd ? 1920 : 1280) * Math.max(1, (view || 16 / 9) / (shape || view || 16 / 9)) / 2) * 2);
   const source = { chromeMediaSource: 'tab', chromeMediaSourceId: streamId };
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: source }, video: { mandatory: { ...source, maxWidth: width, maxHeight: Math.round(width * 9 / 32) * 2, maxFrameRate: h264 && !hd ? 60 : 30 } } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: source }, video: { mandatory: { ...source, maxWidth: 2560, maxHeight: 1440, maxFrameRate: 60 } } });
   const track = stream.getVideoTracks()[0], sound = stream.getAudioTracks()[0], usable = () => track.readyState === 'live';
+  // Chrome makes the picture smaller by itself, much faster than we would
+  const limit = (hd, fps) => { const w = wide(hd); return track.applyConstraints({ width: { max: w }, height: { max: Math.round(w * 9 / 32) * 2 }, frameRate: { max: fps } }).catch(() => {}); };
+  let plan, level;
   // one connection to the console, ready to receive; over() is called when it ends
-  let level, big = hd; // big: 1080p, until it proves too heavy
   const connect = async over => {
-    const x = h264 ? new H264Sender(ip, over, big, !shape ? 500 : reserve === 'live' ? 700 : 4000) : new XboxSender(ip, over, big);
-    if (hd && h264) x.fps = 30; // the capture was opened for that
-    x.pieces = !!info && info.cast >= 5;
+    plan = choose();
+    const { h264, hd, delay } = plan;
+    if (info.mode === 'h264' && !h264) info = await consoleMode(ip, 'jpeg');
+    const x = h264 ? new H264Sender(ip, over, hd, delay) : new XboxSender(ip, over, hd);
+    x.pieces = info.cast >= 5;
+    await limit(hd, h264 ? x.fps : 30);
     try {
       if (h264) await x.start();
-      else { await x.open; if (info && info.cast >= 4) await x.join(3); level = await x.adapt(!!shape, info && info.cast >= 3); }
+      else { await x.open; if (info.cast >= 4) await x.join(3); level = await x.adapt(!!shape, info.cast >= 3); }
     } catch (e) { x.stop(); throw e; }
-    // 720p after all: Chrome makes the picture smaller by itself, much faster than we would
-    x.onSmaller = () => track.applyConstraints({ width: { max: Math.round(width * 1280 / 1920) }, height: { max: Math.round(width * 1280 / 1920 * 9 / 32) * 2 } }).catch(() => {});
-    if (hd && !x.hd) x.onSmaller();
-    x.onHalfRate = () => track.applyConstraints({ frameRate: { max: 30 } }).catch(() => {});
-    if (h264 && !hd && x.fps <= 30) x.onHalfRate();
-    x.onTrouble = why => chrome.runtime.sendMessage({ to: 'background', lost: /^network/.test(why) ? why : 'encoder, ' + why }).catch(() => {});
+    x.onSmaller = () => limit(false, 30);
+    x.onHalfRate = () => limit(x.hd, 30);
+    if (x.hd !== hd || (h264 && !hd && x.fps <= 30)) limit(x.hd, 30);
+    x.onTrouble = why => tell({ lost: /^network/.test(why) ? why : 'encoder, ' + why });
     return x;
   };
   let x = null; // null while there is no connection
   const stats = window.stats = { x, audio: 0, read: 0, reconnections: 0 };
+  const summary = y => ({ level: plan.h264 ? '' : level, hd: y.hd, h264: plan.h264, warning: y.refused || (wanted.codec === 'h264' && !plan.h264 ? 'old_console_h264' : '') || (tooBig ? 'net_too_slow' : '') || (wanted.size === '1080' && info.cast < 4 ? 'old_console' : '') });
+  let waiting = []; // those who want to know when the TV shows the cast again
+  let changing = false;
+  change = async w => {
+    wanted = w; tooBig = false;
+    if (x && JSON.stringify(choose()) === JSON.stringify(plan)) return summary(x);
+    const again = new Promise((ok, fail) => waiting.push({ ok, fail }));
+    if (x) { changing = true; x.stop(); } // else it is connecting: it will see the difference
+    return again;
+  };
+  // the video waits while the console gets ready, so nothing of it is lost
+  const settle = async y => {
+    if (plan.h264 && shape) await y.ready(30000);
+    if (y.over) return;
+    tell({ hold: false });
+    waiting.splice(0).forEach(w => w.ok(summary(y)));
+  };
   // The Wi-Fi, the console or the graphics chip may stop for a moment: connect again instead of ending the cast
   const casting = new Promise((ready, fail) => (async () => {
     let why = '', failures = 0;
@@ -53,24 +83,27 @@ async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
         x = stats.x = y; since = performance.now();
         ready();
         track.onended = () => y.stop();
+        if (JSON.stringify(choose()) !== JSON.stringify(plan)) { changing = true; y.stop(); } else settle(y);
         const code = await gone;
         why = `${y.closed || code || 'closed'}`;
         if (code === 4000) break; // stopped with the controller
-        if (y.tooBig) { big = false; failures--; }
+        if (y.tooBig) { tooBig = true; failures--; }
       } catch (e) { why = e.message; }
       x = null;
       if (since && performance.now() - since > 60000) failures = 0;
+      if (changing) { changing = false; failures--; } else if (usable()) { stats.reconnections++; tell({ lost: why }); }
       if (!usable() || ++failures > 3) break;
-      stats.reconnections++;
-      chrome.runtime.sendMessage({ to: 'background', lost: why }).catch(() => {});
-      let back = null;
-      for (const end = Date.now() + 25000; !(back = await probeXbox(ip, 3000)) && Date.now() < end;) await wait(500);
+      if (shape) tell({ hold: true });
+      const back = await found(ip, 45000);
       if (!back) break;
+      info = back;
     }
     if (!usable()) why = 'tab ' + why;
     fail(new Error(why || 'refused'));
+    waiting.splice(0).forEach(w => w.fail(new Error(why || 'refused')));
     stream.getTracks().forEach(t => t.stop());
-    chrome.runtime.sendMessage({ to: 'background', ended: why }).catch(() => {});
+    tell({ hold: false });
+    tell({ ended: why });
     setTimeout(() => window.close(), 300);
   })());
   casting.catch(() => {});
@@ -83,14 +116,14 @@ async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
     let sw = W, sh = H;
     for (const r of [view, shape]) if (r) { if (sw / sh > r) sw = sh * r; else sh = sw / r; }
     // black bars are needed on the TV: take them from the tab when it has some, so the picture does not have to be drawn again
-    if (h264 && shape) { const w = sh * 16 / 9, h = sw * 9 / 16; if (w > sw && w <= W) sw = w; else if (h > sh && h <= H) sh = h; }
+    if (plan.h264 && shape) { const w = sh * 16 / 9, h = sw * 9 / 16; if (w > sw && w <= W) sw = w; else if (h > sh && h <= H) sh = h; }
     return { sx: (W - sw) / 2, sy: (H - sh) / 2, sw, sh };
   };
   const reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 3 }).readable.getReader();
   let seen = 0, came = 0, last = null; // when the last picture was sent, and when it came
   // A still tab sends no more frames: repeat the last one to keep the connection alive. And quickly at the start of an H.264 cast,
   // while the video waits: the console needs a few dozen pictures to begin, otherwise it takes 5 seconds and stays that late.
-  setInterval(() => { if (x && last && performance.now() - seen > (h264 && performance.now() - x.t0 < 6000 ? 30 : 1000)) { seen = performance.now(); x.sendFrame(new VideoFrame(last, { timestamp: Math.round(last.timestamp + (seen - came) * 1000) }), crop(last.displayWidth, last.displayHeight)); } }, 33);
+  setInterval(() => { if (x && last && performance.now() - seen > (plan.h264 && (!x.begun(performance.now()) || performance.now() - x.t0 < 6000) ? 30 : 1000)) { seen = performance.now(); x.sendFrame(new VideoFrame(last, { timestamp: Math.round(last.timestamp + (seen - came) * 1000) }), crop(last.displayWidth, last.displayHeight)); } }, 33);
   (async () => {
     for (;;) {
       const { value: f, done } = await reader.read();
@@ -102,9 +135,7 @@ async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
     }
   })();
   // the TV shows the first picture, still, while the connection settles; then the video starts
-  if (h264 && shape && x) await x.ready(4000);
-  const y = stats.x;
-  return { level, hd: y.hd, h264, warning: y.refused || (codec === 'h264' && !h264 ? 'old_console_h264' : '') || (size === '1080' && !hd ? 'old_console' : '') };
+  return new Promise((ok, fail) => { if (x && (!plan.h264 || !shape || x.begun(performance.now()))) ok(summary(x)); else waiting.push({ ok, fail }); });
 }
 
 // Changes the rate of a sound to 48 kHz without touching the treble: each sample is computed from the 32 nearest ones (windowed

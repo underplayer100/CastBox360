@@ -35,6 +35,9 @@
   "casting": {
     "message": "Casting. You can close this window."
   },
+  "applying": {
+    "message": "Changing the settings: the TV comes back in a few seconds…"
+  },
   "stopped": {
     "message": "Stopped."
   },

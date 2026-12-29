@@ -6,7 +6,9 @@
 
 **No more cuts**
 
-- **The picture no longer freezes for 1 or 2 seconds every now and then** (*): every 5 seconds, the Xbox program wrote a line in a log file with the thread that draws. When the USB drive was slow to write, the picture waited, then up to 60 pictures were skipped.
+- **The picture no longer freezes for 1 or 2 seconds every now and then, and a cast starts faster** (*): the Xbox program wrote a log file on its drive while it opened and played the video. A slow USB drive took up to several seconds for each line. There is no log file any more.
+- **Smoother picture** (*): a video has 60 pictures per second and a TV 59.94. Every 17 seconds, the player hesitated and lost about 40 pictures. Now it leaves out a single one.
+- **The extension waits until the Xbox says that it plays** (*): a slow start is no longer taken for a slow network.
 - **4 seconds ahead**: for a video in H.264, the Xbox now keeps 4 seconds in its memory. When the Wi-Fi stops for a moment, you see nothing. Choose **Live** in the extension if you prefer less delay.
 - **A lost connection is taken up where it stopped** (*): the TV goes on with its reserve while the extension connects again, and sends exactly what is missing. Before, the console started its program again.
 - **Three connections instead of one** (*), to go faster on a network with some delay.
@@ -16,6 +18,7 @@
 
 **Lighter**
 
+- **The settings can be changed during the cast**: the video waits a few seconds while the TV gets ready again.
 - **New window**, simpler, light or dark like your browser. It asks the console it knows first, instead of the 254 addresses of your network each time.
 - 4:3 videos are no longer drawn a second time by the computer.
 

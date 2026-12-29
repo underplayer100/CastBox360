@@ -64,7 +64,7 @@ async function cast(ip) {
     const r = await chrome.runtime.sendMessage({ to: 'cast', streamId, ip, size, codec, reserve, shape: video.shape, view: width / height });
     if (r && r.error) throw new Error(r.error === 'refused' ? msg('refused') : r.error); // the hidden page cannot translate
     await playVideo(tab); // the console is ready: the video starts again, nothing is lost
-    say(msg('casting') + (r && (r.hd || r.h264) ? ` ${r.hd ? '1080p' : '720p'} ${r.h264 ? 'H.264' : 'JPEG'}.` : '') + (r && r.level ? ' ' + msg('net_' + r.level) : '') + (r && r.warning ? ' ' + msg(r.warning) : ''));
+    say(result(r));
     $('stop').hidden = false;
   } catch (e) {
     const { tab } = await chrome.storage.local.get('tab');
@@ -74,6 +74,27 @@ async function cast(ip) {
   }
 }
 
+
+const result = r => msg('casting') + (r && (r.hd || r.h264) ? ` ${r.hd ? '1080p' : '720p'} ${r.h264 ? 'H.264' : 'JPEG'}.` : '') + (r && r.level ? ' ' + msg('net_' + r.level) : '') + (r && r.warning ? ' ' + msg(r.warning) : '');
+// New settings for the cast in progress. The console starts again with them when it has to; the video waits meanwhile
+let turn = 0;
+async function apply() {
+  const mine = ++turn, settings = { size: $('size').value, codec: $('codec').value, reserve: $('reserve').value }, mode = $('mode').value;
+  say(msg('applying'));
+  try {
+    const old = await chrome.storage.local.get(['tab', 'mode']);
+    let shape;
+    if (mode !== old.mode) {
+      if (mode === 'video') { const v = await enlargeVideo(old.tab, false, settings.size === '1080'); if (!v) { $('mode').value = 'tab'; showReserve(); throw new Error(msg('noVideo')); } shape = v.shape; }
+      else { await restorePage(); shape = 0; }
+    } else if (mode === 'video') await inPage(old.tab, sharper, null, [settings.size === '1080' ? 'hd1080' : 'hd720'], 'MAIN').catch(() => {});
+    await chrome.storage.local.set({ ...settings, mode });
+    const r = await chrome.runtime.sendMessage({ to: 'cast', settings, shape });
+    if (mine !== turn) return; // changed again since
+    if (r && r.error) throw new Error(r.error === 'refused' ? msg('refused') : r.error);
+    say(result(r));
+  } catch (e) { if (mine === turn) say(e.message); }
+}
 
 // Extensions installed by hand cannot update themselves: once a day, look at the version number on GitHub and show a link.
 const newer = (a, b) => { const x = a.split('.'), y = b.split('.'); for (let i = 0; i < 3; i++) if ((x[i] | 0) !== (y[i] | 0)) return (x[i] | 0) > (y[i] | 0); return false; };
@@ -97,7 +118,7 @@ async function start() {
   if (['auto', 'h264', 'jpeg'].includes(codec)) $('codec').value = codec;
   if (reserve === 'smooth' || reserve === 'live') $('reserve').value = reserve;
   showReserve();
-  document.onchange = showReserve;
+  document.onchange = () => { showReserve(); if (!$('stop').hidden) apply(); };
   $('search').onclick = () => search(true);
   $('stop').onclick = async () => { $('stop').hidden = true; say(msg('stopped')); await chrome.offscreen.closeDocument(); await restorePage(); search(); };
   if (await chrome.offscreen.hasDocument()) { $('stop').hidden = false; say(msg('casting')); } else search();

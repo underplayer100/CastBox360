@@ -22,4 +22,6 @@ async function note(m) {
   await chrome.storage.local.set({ journal: [...journal, `${new Date().toLocaleString()} ${m.lost ? 'lost: ' + m.lost : 'ended: ' + m.ended}`].slice(-20) });
   if (m.ended !== undefined) restorePage();
 }
-chrome.runtime.onMessage.addListener(m => { if (m.to === 'background') note(m); }); // not async: it would answer in place of the hidden page
+// The video waits while the console gets ready again, then goes on
+async function hold(on) { const { tab } = await chrome.storage.local.get('tab'); if (tab) await (on ? holdVideo(tab) : playVideo(tab)); }
+chrome.runtime.onMessage.addListener(m => { if (m.to !== 'background') return; if (m.hold !== undefined) hold(m.hold); else note(m); }); // not async: it would answer in place of the hidden page

@@ -175,9 +175,9 @@ def unpack_player(data):
 def graft_player(data, code):
     x = Xex(unpack_player(data))
     branch = lambda va, to: 0x48000001 | (to - va) & 0x3fffffc
-    # the player opens, measures, reads, moves in and closes its file: our five entries instead
+    # the player opens, measures, reads, moves in and closes its file, and reads its clock to draw: our six entries instead
     for i, (va, old) in enumerate(((0x822531c0, 0x82445ec8), (0x822531f4, 0x82445e58), (0x8225044c, 0x824456d8),
-                                   (0x822504dc, 0x82445858), (0x82252c68, 0x824450d8))):
+                                   (0x822504dc, 0x82445858), (0x82252c68, 0x824450d8), (0x82250c4c, 0x82250650))):
         x.put(va, branch(va, PLAYER_START + 4 * i), branch(va, old))
     # draw in 1920x1080 instead of 1280x720, without a depth buffer (no room for it in the memory of the GPU, and nothing uses it)
     x.put(0x8224b7d8, 0x38e00000 | 1920, 0x38e00000 | 1280)
@@ -185,8 +185,8 @@ def graft_player(data, code):
     x.put(0x8224b800, NOP, 0x917f002c)      # EnableAutoDepthStencil stays 0
     # it may keep 900 pictures ahead instead of 300: 15 seconds at 60 pictures per second, to get over the holes of the network
     x.put(0x82254d38, 0x2b0b0000 | 900, 0x2b0b0000 | 300)
-    # every 5 seconds the thread that draws wrote statistics in a log file: a slow USB stick froze the picture for up to 2 seconds
-    x.put(0x82252fc4, NOP, 0x4800407d)
+    # no log file: a slow USB stick took seconds for each line. It made the opening last up to 20 seconds, and froze the picture
+    x.put(0x82257040, 0x4e800020, 0x7d8802a6)   # Log::Write returns at once
     at = PLAYER_START - x.offset
     assert not any(x.b[at:PLAYER_END - x.offset]) and not any(x.b[0x82dcfa40 - x.offset:0x82dcfc00 - x.offset])
     x.b[at:at + len(code)] = code

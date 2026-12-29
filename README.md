@@ -151,7 +151,7 @@ You can choose how the picture is sent, in the extension, in the app and when yo
 | **H.264** | films, videos, slow Wi-Fi | finer picture, 3 times less network. Up to 60 fps in 720p and 30 in 1080p, and the TV is 0.5 to 2 seconds late (about 5 seconds with **No cuts**) |
 | **JPEG** | games, using the PC on the TV | the shortest delay, up to 60 fps |
 
-**No cuts** (in the extension, for a video in H.264) keeps 4 seconds ahead in the memory of the Xbox: when the Wi-Fi stops for a moment, you see nothing. Choose **Live** if you prefer less delay.
+**No cuts** (in the extension, for a video in H.264) keeps 4 seconds ahead in the memory of the Xbox: when the Wi-Fi stops for a moment, you see nothing. Choose **Live** if you prefer less delay. You can change the settings during the cast: the video waits a few seconds while the TV gets ready again.
 
 With H.264 the TV shows another screen for about 3 seconds at the start: the console is starting its video decoder. It goes back to CastBox360 by itself at the end.
 Video files sent with `Send a video.bat` still use JPEG. When you cast the whole phone in H.264, the black bars on its sides are not removed.

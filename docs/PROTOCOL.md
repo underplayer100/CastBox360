@@ -57,6 +57,7 @@ Instead of `H264` in step 2:
 1. Choose a session number, 32 bits, not zero. Open 1 to 3 connections. On the first one send `HVID`, the session, then the number of connections. On each of the others send `LANE`, the session, then its rank (1, 2). All the numbers are big-endian.
 2. The first connection receives 5 bytes: `9`, then how many bytes of the film the console already has (0 for a new cast, modulo 2^32).
 3. Send the film from that byte, one message on each connection in turn, starting with the first. Pieces of 16 KB work well.
+   Opening the film takes the console a few seconds, and it reads slowly meanwhile. When it starts to play, the first connection receives 1 byte: `10`. Do not judge the network before that.
 4. If the connections are lost, or nothing moves any more, close them with the code 4001 ("I will be back") and start again at step 1 with the **same session**. The TV goes on with its reserve, then keeps its last picture, for 20 seconds after a 4001, or 8 seconds after an accident. So keep the last 10 seconds of the film in memory.
 
 During a cast, the status has `"busy":1`. It is only answered while the console waits for data.

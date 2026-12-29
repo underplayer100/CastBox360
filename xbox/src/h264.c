@@ -5,10 +5,11 @@
 #include "web.h"
 #define T ((Tv *)0x82dcfa40)      // free, zeroed end of the writable data of the player (448 bytes)
 #define PLAYER_QUIT 0x190         // FFPlayer::m_quit
+#define PLAYER_OPENED 0x42c       // FFPlayer::m_opened: it knows the film, and starts to play
 #define LANES 3
 typedef struct {
     u32 F[IMPORTS];
-    u32 listener, player, over, error, busy, fresh;
+    u32 listener, player, over, error, busy, fresh, told;
     u32 session, got; // the cast in progress (0: a sender that cannot resume), and how many bytes of its film were received
     Stream *cur;      // the connection that has the next piece
     u32 io[LANES][2];
@@ -23,12 +24,16 @@ _Static_assert(sizeof(Tv) <= 448, "no room for this");
             before "\n bl " #name "\n"                                                                                           \
             ".irp n,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n .long 0xe8010000|(\\n<<21)|(0x20+8*(\\n-14))\n .endr\n" \
             " lwz 0,0x14(1)\n mtlr 0\n addi 1,1,0x110\n blr\n")
-__asm__(".section .text.entry,\"ax\"\n.globl entry\nentry:\n b tv_open_in\n b tv_size_in\n b tv_read_in\n b tv_seek_in\n b tv_close_in\n");
+__asm__(".section .text.entry,\"ax\"\n.globl entry\nentry:\n b tv_open_in\n b tv_size_in\n b tv_read_in\n b tv_seek_in\n b tv_close_in\n b tv_clock_in\n"
+        // the clock of the player first (0x82250650, FFPlayer::Clock), then tv_clock with its answer in f1
+        "tv_clock_in:\n mflr 0\n stwu 1,-0x80(1)\n stw 0,0x78(1)\n stw 3,0x70(1)\n lis 12,0x8225\n ori 12,12,0x0650\n mtctr 12\n bctrl\n"
+        " lwz 3,0x70(1)\n lwz 0,0x78(1)\n mtlr 0\n addi 1,1,0x80\n b tv_pick_in\n");
 WAY_IN(tv_open, " mr 4,30");
 WAY_IN(tv_size, "");
 WAY_IN(tv_read, "");
 WAY_IN(tv_seek, "");
 WAY_IN(tv_close, "");
+WAY_IN(tv_pick, "");
 
 static void sleep_ms(i32 ms) {
     long long t = -(long long)ms * 10000;
@@ -187,6 +192,7 @@ static i32 join(Stream *first, u32 *io) {
     }
     T->session = be32(v);
     T->cur = T->s;
+    T->told = 0;
     u8 go[7] = {0x82, 5, 9, T->got >> 24, T->got >> 16, T->got >> 8, T->got};
     call_fn(F[SEND], 1, c[0], (u32)go, 7, 0, 0);
     return 1;
@@ -221,7 +227,7 @@ static i32 visitor(void) {
 // CreateFile: opens the network and waits for the PC (30 seconds at most).
 __attribute__((used)) static u32 tv_open(const char *path, u32 player) {
     T->player = player;
-    T->listener = T->over = T->busy = T->fresh = T->session = T->got = 0;
+    T->listener = T->over = T->busy = T->fresh = T->told = T->session = T->got = 0;
     T->cur = 0;
     for (volatile i32 i = 0; i < LANES; i++)
         T->io[i][1] = 0;
@@ -247,6 +253,12 @@ __attribute__((used)) static u32 tv_read(u32 file, u8 *d, u32 n, u32 *got) {
     *got = 0;
     if (T->over)
         return 1; // the end of the file: the player asks again several times
+    // opening takes a few seconds, and reads very little: tell the PC when it is over, so it does not blame the network
+    if (T->session && !T->told && *(volatile u32 *)(T->player + PLAYER_OPENED)) {
+        u8 ready[3] = {0x82, 1, 10};
+        T->told = 1;
+        call_fn(T->F[SEND], 1, T->io[0][1], (u32)ready, 3, 0, 0);
+    }
     for (;;) {
         Stream *s = T->cur;
         i32 g = 0;
@@ -279,4 +291,24 @@ __attribute__((used)) static u32 tv_seek(u32 file) { return 0; }
 __attribute__((used)) static u32 tv_close(u32 file) {
     go_back();
     return 1;
+}
+// The time that the player uses to choose the picture to show. It shows the newest one that is due, and drops the others. But a
+// video has 60 pictures per second and a TV 59.94: every 17 seconds there is one too many, and around that moment the clock (it
+// follows the sound, by steps of 5 ms) made two pictures due, then none, then two... 40 pictures were lost instead of one.
+// So a picture that is only just due waits for the next refresh of the TV when there is an older one to show.
+#define FRAMES 8
+#define FRAME_PTS(i) (*(volatile double *)(player + 0x208 + 0x38 * (i)))  // FFPlayer::m_frames
+#define FRAME_READY(i) (*(volatile u32 *)(player + 0x218 + 0x38 * (i)) == 1)
+__attribute__((used)) static double tv_pick(double clock, u32 player) {
+    double due = clock + 0.005, first = 1e9, second = 1e9; // the player shows what comes before due
+    for (i32 i = 0; i < FRAMES; i++)
+        if (FRAME_READY(i)) {
+            double t = FRAME_PTS(i);
+            if (t < first) {
+                second = first;
+                first = t;
+            } else if (t < second)
+                second = t;
+        }
+    return clock >= 0 && second <= due && second > due - 0.012 && first < second - 0.001 ? second - 0.0055 : clock;
 }

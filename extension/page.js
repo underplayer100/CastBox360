@@ -67,6 +67,7 @@
     // hold: the video waits until the console is ready
     enlarge: hold => { const m = best(); if (!m) return 0; const v = m[1]; paused = v.paused || !hold ? null : v; if (paused) paused.pause(); fill(v); return shape; },
     play: () => { if (paused) paused.play().catch(() => {}); paused = null; },
+    hold: () => { const e = saved && saved.e; if (e && e.tagName === 'VIDEO' && !e.paused) { paused = e; e.pause(); } },
     active: () => !!saved,
     restore,
   };

@@ -68,7 +68,7 @@ class H264Sender {
     this.shown = this.skipped = this.bytes = this.samples = this.repairs = 0;
     this.held = []; this.lastChange = 0; this.lag = 0; this.caught = 0; this.played = 0; this.packets = 0; this.refused = 0;
     this.lanes = []; this.lane = 0; this.log = []; this.logged = 0; this.linking = false; this.gone = 0; this.resumed = 0;
-    this.given = 0; this.history = []; this.thinned = 0; this.turn = 0; this.holes = []; this.spare = 0; this.stalled = 0;
+    this.opened = 0; this.given = 0; this.history = []; this.thinned = 0; this.turn = 0; this.holes = []; this.spare = 0; this.stalled = 0;
   }
   async start() {
     this.canvas = new OffscreenCanvas(this.width, this.height);
@@ -106,7 +106,7 @@ class H264Sender {
       const first = await open();
       if (!this.session) { first.send(new TextEncoder().encode('H264')); return 0; }
       const answer = new Promise((ok, fail) => {
-        first.onmessage = e => { const v = new DataView(e.data); if (v.byteLength === 5 && v.getUint8(0) === 9) ok(v.getUint32(1)); };
+        first.onmessage = e => { const v = new DataView(e.data); if (v.byteLength === 5 && v.getUint8(0) === 9) ok(v.getUint32(1)); else if (v.getUint8(0) === 10 && !this.opened) this.opened = performance.now(); };
         first.onclose = () => fail(new Error('refused'));
       });
       answer.catch(() => {});
@@ -132,7 +132,7 @@ class H264Sender {
     this.gone = this.given - this.waiting; this.linking = true;
     for (const w of this.lanes) { w.onclose = null; w.close(4001, 'back'); } // 4001: I will be back
     if (this.onTrouble) this.onTrouble('network, ' + why);
-    for (const end = performance.now() + 19000; !this.over && performance.now() < end; await wait(150)) {
+    for (const end = performance.now() + 30000; !this.over && performance.now() < end; await wait(150)) {
       const info = await probeXbox(this.ip, 1500);
       if (this.over) return;
       if (!info) continue;
@@ -251,18 +251,20 @@ class H264Sender {
   }
   // milliseconds of film since the start, without what was cut to catch up
   clock() { return performance.now() - this.t0 - this.caught; }
+  // Did the console play at that moment? It reads for a few seconds before it starts, then says so; an older one never says it
+  begun(at) { const from = this.session ? this.opened : this.t0 + this.delay + 700; return !!from && at >= from; }
   // Guesses where the console is in the film: it goes forward as long as it has something to play. After a long hole it has
   // stopped, so everything stays late. Called every 100 ms.
   follow() {
     const now = performance.now();
-    if (now - this.t0 < this.delay + 700) { this.followed = now; return; } // it reads for a while before it starts
+    if (!this.begun(now)) { this.followed = now; return; }
     const arrived = this.held ? 0 : this.samples / 48 - this.waiting / (this.bitrate / 8 + 192000) * 1000;
     const passed = now - (this.followed || now), from = this.played;
     if (arrived > 0) this.played = Math.min(Math.max(this.played, arrived), this.played + passed);
     this.followed = now;
     if (from) this.reserve(now, passed - (this.played - from));
     // what is normal: the smallest delay seen in the first seconds
-    if (now - this.t0 < this.delay + 4000) this.normal = this.samples / 48 - this.played;
+    if (!this.begun(now - 3300)) this.normal = this.samples / 48 - this.played;
   }
   // The console stopped for `lost` milliseconds. A network that does it again needs a bigger reserve: part of the delay won by the
   // hole is kept instead of being caught up. It is given back little by little once the network has been good for a while.
@@ -278,7 +280,7 @@ class H264Sender {
     if (this.spare && now - Math.max(this.holes[this.holes.length - 1], this.eased || 0) > 60000) { this.spare = Math.max(0, this.spare - 300); this.eased = now; }
   }
   // milliseconds of delay the console has gained since the start. Nothing to win back while the network is still busy
-  behindBy() { return this.normal === undefined || performance.now() - this.t0 < this.delay + 4000 || this.waiting > 60000 ? 0 : this.samples / 48 - this.played - this.normal; }
+  behindBy() { return this.normal === undefined || !this.begun(performance.now() - 3300) || this.waiting > 60000 ? 0 : this.samples / 48 - this.played - this.normal; }
   // To catch up, a tiny piece of sound (3 to 10 ms) is taken out now and then, where the wave repeats itself: both sides melt into
   // each other. Playing faster would change the voice and the music; this cannot be heard. The console follows the sound.
   shorter(l, r) {
@@ -358,19 +360,25 @@ class H264Sender {
     for (const x of h.slice(k)) { if (x.gone > still.gone) still = x; longest = Math.max(longest, x.now - still.now); }
     this.steady = longest < 400;
   }
-  get settled() { return this.t0 && performance.now() - this.t0 > this.delay + 2500; } // the reserve that leaves at once always queues
+  get settled() { return !!this.t0 && this.begun(performance.now() - 1800); } // the reserve that leaves at once always queues
   // Which pictures leave: 1 = all, 2 = one in two... 0 = none. Fewer pictures, but regular, long before the TV has nothing to show
-  oneIn() {
+  oneIn(now) {
     const second = this.bitrate / 8 + 192000, late = this.waiting / Math.max(second, this.speed || 0), r = this.delay / 1000;
+    if (!this.begun(now)) return late > 12 ? 0 : late > 6 ? 4 : 1; // the console reads little before it starts: this is not the network
     if (!this.settled) return late > Math.max(3, r + 1.5) ? 0 : late > 1.2 * r ? 2 : 1;
     return late < Math.max(0.4 * r, r - 1.2) ? 1 : late < r ? 2 : late < r + 0.7 ? 4 : late < r + 2.3 ? 12 : 0;
   }
   // The rate follows what the network takes. Wi-Fi often stops for a second: one step down is enough then, and the quality comes
   // back right after. Only a network that stays slow lowers it for good.
   adapt(now) {
+    if (!this.begun(now) || this.linking) { // nothing to learn about the network yet
+      this.progress = now; this.history = []; this.speed = this.poor = 0;
+      if (!this.linking && now - this.t0 > 45000) this.drop('the console does not start');
+      return;
+    }
     this.measure(now);
     // Nothing moves any more. Coming back costs nothing with a console that resumes; an older one has to start its program again
-    if (!this.linking && now - this.progress > (this.session ? 2000 : 8000)) { if (this.session) this.relink('blocked'); else { this.drop('network blocked'); return; } }
+    if (now - this.progress > (this.session ? 2000 : 8000)) { if (this.session) this.relink('blocked'); else { this.drop('network blocked'); return; } }
     const second = this.bitrate / 8;
     if (!this.settled) { // the first moments: the reserve is still leaving, but its speed already tells what this network can do
       const room = Math.max(1.5e6, (this.speed - 192000) * 8 * 0.8);
@@ -392,7 +400,7 @@ class H264Sender {
     else if (calm && now - this.lastChange > 6000 && quiet > 6000) { this.most = Math.min(this.limit, this.most * 1.1); to = Math.min(this.most, this.bitrate * 1.12); }
     if (to) this.setRate(to, now);
     // 1080p with so little is only fog
-    if (this.hd && this.bitrate < 2.5e6) { this.poor = this.poor || now; if (now - this.poor > 10000) this.smaller('network'); } else this.poor = 0;
+    if (this.hd && this.bitrate < 2.5e6) { this.poor = this.poor || now; if (now - this.poor > 20000) this.smaller('network'); } else this.poor = 0;
   }
   // 1080p is too much for this computer or this network: the cast starts again in 720p, once
   smaller(why) { this.tooBig = true; this.drop('1080p too heavy: ' + why); }
@@ -404,7 +412,7 @@ class H264Sender {
   // a small computer: 30 pictures per second that all arrive are better than 60 with holes
   watchComputer(now, behind) {
     this.behind = (this.behind || 0) * 0.98 + (behind ? 0.02 : 0);
-    if (now - this.t0 < this.delay + 3000) return;
+    if (!this.begun(now - 2300)) return;
     if (this.fps > 30) { if (this.behind > 0.15) this.halfRate(); return; }
     if (!this.hd || this.behind < 0.2) this.heavy = 0;
     else if (!this.heavy) this.heavy = now;
@@ -415,9 +423,10 @@ class H264Sender {
     if (this.onHalfRate) this.onHalfRate();
     if (this.started) this.encoder.configure(this.config(this.hardware));
   }
-  // the console has what it needs to start, and nothing queues on the way
+  // the console plays the film, or has what it needs to
   async ready(ms) {
     const end = performance.now() + ms;
-    for (let calm = 0; performance.now() < end && calm < 5; await wait(100)) calm = this.header && !this.held && this.waiting < 20000 ? calm + 1 : 0;
+    if (this.session) { while (!this.over && !this.opened && performance.now() < end) await wait(50); return; }
+    for (let calm = 0; !this.over && performance.now() < Math.min(end, this.t0 + 4000) && calm < 5; await wait(100)) calm = this.header && !this.held && this.waiting < 20000 ? calm + 1 : 0;
   }
 }
