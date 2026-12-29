@@ -23,9 +23,10 @@ async function run({ streamId, ip, shape: s, view: v, size, codec }) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: source }, video: { mandatory: { ...source, maxWidth: width, maxHeight: Math.round(width * 9 / 32) * 2, maxFrameRate: h264 && !hd ? 60 : 30 } } });
   const track = stream.getVideoTracks()[0], sound = stream.getAudioTracks()[0], usable = () => track.readyState === 'live';
   // one connection to the console, ready to receive; over() is called when it ends
-  let level;
+  let level, big = hd; // big: 1080p, until it proves too heavy
   const connect = async over => {
-    const x = h264 ? new H264Sender(ip, over, hd, shape ? 700 : 500) : new XboxSender(ip, over, hd);
+    const x = h264 ? new H264Sender(ip, over, big, shape ? 700 : 500) : new XboxSender(ip, over, big);
+    if (hd && h264) x.fps = 30; // the capture was opened for that
     x.pieces = !!info && info.cast >= 5;
     try {
       if (h264) await x.start();
@@ -55,6 +56,7 @@ async function run({ streamId, ip, shape: s, view: v, size, codec }) {
         const code = await gone;
         why = `${y.closed || code || 'closed'}`;
         if (code === 4000) break; // stopped with the controller
+        if (y.tooBig) { big = false; failures--; }
       } catch (e) { why = e.message; }
       x = null;
       if (since && performance.now() - since > 60000) failures = 0;
@@ -77,8 +79,14 @@ async function run({ streamId, ip, shape: s, view: v, size, codec }) {
   if (sound) readSound(sound, (l, r) => { if (!x) return; stats.audio += l.length; x.sendAudio(l, r); });
   await casting;
   // useful part: the tab is centred in the captured picture, and the video is centred in the tab
-  const crop = (W, H) => { let sw = W, sh = H; for (const r of [view, shape]) if (r) { if (sw / sh > r) sw = sh * r; else sh = sw / r; } return { sx: (W - sw) / 2, sy: (H - sh) / 2, sw, sh }; };
-  const reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader();
+  const crop = (W, H) => {
+    let sw = W, sh = H;
+    for (const r of [view, shape]) if (r) { if (sw / sh > r) sw = sh * r; else sh = sw / r; }
+    // black bars are needed on the TV: take them from the tab when it has some, so the picture does not have to be drawn again
+    if (h264 && shape) { const w = sh * 16 / 9, h = sw * 9 / 16; if (w > sw && w <= W) sw = w; else if (h > sh && h <= H) sh = h; }
+    return { sx: (W - sw) / 2, sy: (H - sh) / 2, sw, sh };
+  };
+  const reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 3 }).readable.getReader();
   let seen = 0, came = 0, last = null; // when the last picture was sent, and when it came
   // A still tab sends no more frames: repeat the last one to keep the connection alive. And quickly at the start of an H.264 cast,
   // while the video waits: the console needs a few dozen pictures to begin, otherwise it takes 5 seconds and stays that late.

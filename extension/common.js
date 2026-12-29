@@ -9,12 +9,13 @@ const header = (name, value, extra = 0) => { const v = new DataView(new ArrayBuf
 class XboxSender {
   constructor(ip, onEnd, hd) {
     this.hd = hd; this.force = false; this.gap = 0; this.lastLate = 0; this.lastFrame = 0; this.turn = 0;
-    this.inFlight = 0; this.shown = 0; this.errors = 0; this.pending = new Map(); this.number = 0; this.next = 0;
+    this.progress = performance.now(); this.waited = 0; this.doubt = 0; this.inFlight = 0; this.shown = 0; this.errors = 0; this.pending = new Map(); this.number = 0; this.next = 0;
     this.quality = hd ? 0.6 : 0.8; this.budget = this.ceiling = 170000; this.maxInFlight = 6; this.bytes = 0; this.skipped = 0; this.timings = [0, 0, 0];
     this.workers = [0, 1, 2, 3].map(i => {
       const w = new Worker('encoder.js');
       w.postMessage({ index: i });
       w.onmessage = e => this.onEncoded(e.data);
+      w.onerror = e => { e.preventDefault(); this.drop('encoder: ' + e.message); };
       return w;
     });
     this.ip = ip;
@@ -25,11 +26,33 @@ class XboxSender {
       const code = new Uint8Array(e.data)[0];
       if (code === 8) { if (this.echo) this.echo(); return; }
       if (code === 9) { if (this.joined) this.joined(); return; }
-      this.inFlight--; this.shown++;
+      this.inFlight--; this.shown++; this.progress = performance.now();
       if (code === 2) this.errors++;
       if (code === 3) this.slowDown();
     };
-    this.ws.onclose = e => { this.workers.forEach(w => w.terminate()); this.lanes.forEach(w => w.close()); onEnd && onEnd(e.code); };
+    this.onEnd = onEnd;
+    this.ws.onclose = e => this.end(e.code, e.reason);
+    this.timer = setInterval(() => this.guard(performance.now()), 500);
+  }
+  end(code, reason) {
+    if (this.over) return;
+    this.over = true;
+    this.closed = `${code} ${reason}`.trim();
+    clearInterval(this.timer);
+    this.workers.forEach(w => w.terminate());
+    this.lanes.forEach(w => w.close());
+    if (this.onEnd) this.onEnd(code);
+  }
+  // Gives this connection up at once: closing it politely would wait for a network that no longer answers
+  drop(why) { this.end(0, why); this.ws.close(); }
+  // Without this, a network or an encoder that stops for good would freeze the picture for ever
+  guard(now) {
+    const { waiting } = this;
+    if (waiting < this.waited || (!waiting && !this.inFlight)) this.progress = now;
+    this.waited = waiting;
+    const why = now - this.progress > 8000 ? 'network blocked' : this.pending.size && now - this.lastFrame > 4000 ? 'encoder stopped' : '';
+    this.doubt = why ? this.doubt + 1 : 0; // several times in a row: a computer that wakes up looks blocked for an instant
+    if (this.doubt > 3) this.drop(why);
   }
   connect() {
     const w = new WebSocket(`ws://${this.ip}:${PORT}/`);
@@ -108,7 +131,7 @@ class XboxSender {
   }
   // two Float32Array (left, right) at 48 kHz. Sent in big packets: many small ones would hold up the pictures on the other connections
   sendAudio(l, r) {
-    if (this.ws.readyState !== 1 || this.waiting > 2e6) return;
+    if (this.over || this.ws.readyState !== 1 || this.waiting > 2e6) return;
     const size = this.maxInFlight > 6 ? 3840 : 960, c = s => Math.max(-1, Math.min(1, s)) * 32767; // 80 ms for videos, or 20 ms
     for (let i = 0; i < l.length; i++) {
       if (!this.sound) { this.sound = header('SONS', size * 4, size * 4); this.filled = 0; }
@@ -117,7 +140,7 @@ class XboxSender {
     }
   }
   // at most 3 frames being compressed; the console buffer absorbs the Wi-Fi gaps
-  canSend() { return this.ws.readyState === 1 && this.pending.size < 3 && this.inFlight < this.maxInFlight && this.waiting < 3e6; }
+  canSend() { return !this.over && this.ws.readyState === 1 && this.pending.size < 3 && this.inFlight < this.maxInFlight && this.waiting < 3e6; }
   // f: VideoFrame (closed here); z: the part to keep {sx, sy, sw, sh}
   sendFrame(f, z) {
     const now = performance.now();

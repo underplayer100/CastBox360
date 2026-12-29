@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.9
+
+**Only the extension changes.** The Xbox program, the Android app and the PC tools stay the same.
+
+**Fewer freezes: the extension now looks after the quality of service.** The sound always leaves first, then the smoothness, and last the finesse of the picture.
+
+- **It measures what the network really takes** and sets the rate from that, from the first second. Before, it went down step by step while the TV was already waiting.
+- **Fewer pictures, but regular**: when the network is late, one picture in two leaves, then one in four. Before, all of them stopped at once.
+- **A bigger reserve when it is needed**: if the Wi-Fi stops several times, part of the delay is kept to hide the next hole, then given back when all is well.
+- **A cast that freezes for good starts again by itself**: after 8 seconds without any progress, the extension connects again.
+- **1080p that is too heavy** for the computer or the network goes down to 720p. With H.264 it used to lose pictures until the end.
+- Lighter for the computer with 4:3 videos: the picture is no longer drawn a second time.
+
 ## 4.8.1
 
 **No PC needed any more to install the Xbox program.** Nothing else changes: if 4.8 already works for you, there is nothing to do.
