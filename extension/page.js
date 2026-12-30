@@ -21,14 +21,26 @@
   // a site may move the video in its page (YouTube does it when it starts), which puts it back behind the rest
   const moves = new MutationObserver(() => { if (!saved) return; const { e } = saved; if (e.isConnected && !e.matches(':popover-open')) raise(e); watch(e); });
   function watch(e) { moves.disconnect(); for (let p = e.parentNode || e.host; p; p = p.parentNode || p.host) moves.observe(p, { childList: true }); }
+  // Some sites place their video with rules stronger than our sheet: the picture would be sent low, cut or small. So look where
+  // it really is, and if it is wrong, write our rules on the video itself: nothing is stronger.
+  function placed(e) {
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return Math.abs(r.left) < 2 && Math.abs(r.top) < 2 && Math.abs(r.width - innerWidth) < 20 && Math.abs(r.height - innerHeight) < 20 && s.objectFit === 'contain' && s.objectPosition === '50% 50%';
+  }
+  function place(e) {
+    if (placed(e)) return;
+    if (saved.style === undefined) saved.style = e.getAttribute('style');
+    for (const [k, v] of Object.entries(S)) e.style.setProperty(k, v, 'important');
+  }
   function restore() {
     clearInterval(timer); timer = 0;
     moves.disconnect();
     if (!saved) return;
-    const { e, root, popover } = saved;
+    const { e, root, popover, style } = saved;
     saved = null;
     try { e.hidePopover(); } catch {}
     e.removeAttribute('data-castbox');
+    if (style !== undefined) style === null ? e.removeAttribute('style') : e.setAttribute('style', style);
     popover === null ? e.removeAttribute('popover') : e.setAttribute('popover', popover);
     root.adoptedStyleSheets = root.adoptedStyleSheets.filter(s => s !== sheet);
   }
@@ -39,6 +51,7 @@
     root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
     e.setAttribute('data-castbox', '');
     raise(e);
+    place(e);
     watch(e);
     shape = e.videoWidth / e.videoHeight || 0; idle = 0;
     timer = setInterval(keep, 1000);
@@ -58,6 +71,7 @@
     const now = saved.e;
     if (!now.hasAttribute('data-castbox')) now.setAttribute('data-castbox', '');
     if (!now.matches(':popover-open')) raise(now);
+    place(now);
     const s = now.videoWidth / now.videoHeight || 0;
     if (s && (now !== e || Math.abs(s - shape) > 0.005)) { shape = s; tell({ shape: s }); }
   }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.11.1
+
+**Only the browser extension changes.** Keep the Xbox program of 4.9.
+
+- **The picture was too low, cut and blurry on the TV.** Recent versions of Chrome and Edge give a picture bigger than the size they announce, and the extension only sent its top left quarter. It now counts in real pixels.
+- **Some sites could move, cut or shrink the video** with their own rules, even while it was cast. The extension now checks every second where the video really is, and puts it back.
+- A whole tab in JPEG and 720p asks the browser for a smaller picture: less work for the computer. If you choose 1080p during such a cast, start the cast again to get all its sharpness.
+
 ## 4.11
 
 **Only the browser extension changes.** Keep the Xbox program of 4.9.

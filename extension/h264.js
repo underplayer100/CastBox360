@@ -219,14 +219,15 @@ class H264Sender {
     if (!one || this.turn++ % one) { f.close(); this.skipped++; this.thinned++; return false; }
     const time = this.stamp(f.timestamp / 1000 - this.caught, now - this.t0 - this.caught - this.lag);
     if (time === null) { f.close(); this.skipped++; return false; }
-    const k = Math.min(this.width / z.sw, this.height / z.sh), dw = z.sw * k, dh = z.sh * k, g = this.draw;
+    const k = Math.min(this.width / z.sw, this.height / z.sh), dw = z.sw * k, dh = z.sh * k, g = this.draw, r = f.visibleRect;
     let p;
     if (dw > this.width * 0.99 && dh > this.height * 0.99) { // it fills the screen: the encoder cuts and resizes by itself, much less work for the computer
-      const even = n => Math.floor(n / 2) * 2, r = f.visibleRect;
+      const even = n => Math.floor(n / 2) * 2;
       p = new VideoFrame(f, { timestamp: time, visibleRect: { x: r.x + even(z.sx), y: r.y + even(z.sy), width: even(z.sw), height: even(z.sh) } });
     } else {
       g.fillStyle = '#000'; g.fillRect(0, 0, this.width, this.height);
-      g.drawImage(f, z.sx, z.sy, z.sw, z.sh, (this.width - dw) / 2, (this.height - dh) / 2, dw, dh);
+      const u = f.displayWidth / r.width, v = f.displayHeight / r.height; // a canvas counts in the announced size
+      g.drawImage(f, z.sx * u, z.sy * v, z.sw * u, z.sh * v, (this.width - dw) / 2, (this.height - dh) / 2, dw, dh);
       p = new VideoFrame(this.canvas, { timestamp: time });
     }
     f.close();

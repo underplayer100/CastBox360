@@ -83,7 +83,10 @@ async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
   };
   const wide = hd => Math.min(hd ? 2560 : 1920, Math.round((hd ? 1920 : 1280) * Math.max(1, (view || 16 / 9) / (shape || view || 16 / 9)) / 2) * 2);
   const source = { chromeMediaSource: 'tab', chromeMediaSourceId: streamId };
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: source }, video: { mandatory: { ...source, maxWidth: 2560, maxHeight: 1440, maxFrameRate: 60 } } });
+  // Chrome really gives this size until the end, and only announces a smaller one later. So it must be big, to allow 1080p later,
+  // except when the processor does the work: a whole tab in JPEG, or an old computer
+  const first = choose(), most = first.hd || (first.h264 && !first.light) ? 2560 : wide(false, first.light);
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: source }, video: { mandatory: { ...source, maxWidth: most, maxHeight: Math.round(most * 9 / 32) * 2, maxFrameRate: 60 } } });
   const track = stream.getVideoTracks()[0], sound = stream.getAudioTracks()[0], usable = () => track.readyState === 'live';
   // Chrome makes the picture smaller by itself, much faster than we would
   const limit = (hd, fps) => { const w = wide(hd); return track.applyConstraints({ width: { max: w }, height: { max: Math.round(w * 9 / 32) * 2 }, frameRate: { max: fps } }).catch(() => {}); };
@@ -165,7 +168,9 @@ async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
   if (sound) readSound(sound, (l, r) => { if (!x) return; stats.audio += l.length; x.sendAudio(l, r); });
   await casting;
   // useful part: the tab is centred in the captured picture, and the video is centred in the tab
-  const crop = (W, H) => {
+  // In real pixels: since the end of 2026 Chrome may give a picture of 2560x1440 and only say that it is to be shown as 1280x720
+  const crop = f => {
+    const { width: W, height: H } = f.visibleRect;
     let sw = W, sh = H;
     for (const r of [view, shape]) if (r) { if (sw / sh > r) sw = sh * r; else sh = sw / r; }
     // black bars are needed on the TV: take them from the tab when it has some, so the picture does not have to be drawn again
@@ -176,7 +181,7 @@ async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
   let seen = 0, came = 0, last = null; // when the last picture was sent, and when it came
   // A still tab sends no more frames: repeat the last one to keep the connection alive. And quickly at the start of an H.264 cast,
   // while the video waits: the console needs a few dozen pictures to begin, otherwise it takes 5 seconds and stays that late.
-  setInterval(() => { if (x && last && performance.now() - seen > (plan.h264 && (!x.begun(performance.now()) || performance.now() - x.t0 < 6000) ? 30 : 1000)) { seen = performance.now(); x.sendFrame(new VideoFrame(last, { timestamp: Math.round(last.timestamp + (seen - came) * 1000) }), crop(last.displayWidth, last.displayHeight)); } }, 33);
+  setInterval(() => { if (x && last && performance.now() - seen > (plan.h264 && (!x.begun(performance.now()) || performance.now() - x.t0 < 6000) ? 30 : 1000)) { seen = performance.now(); x.sendFrame(new VideoFrame(last, { timestamp: Math.round(last.timestamp + (seen - came) * 1000) }), crop(last)); } }, 33);
   (async () => {
     for (;;) {
       const { value: f, done } = await reader.read();
@@ -184,7 +189,7 @@ async function run({ streamId, ip, shape: s, view: v, size, codec, reserve }) {
       stats.read++; came = seen = performance.now();
       if (last) last.close();
       last = f.clone();
-      if (x) x.sendFrame(f, crop(f.displayWidth, f.displayHeight)); else f.close();
+      if (x) x.sendFrame(f, crop(f)); else f.close();
     }
   })();
   // the TV shows the first picture, still, while the connection settles; then the video starts
