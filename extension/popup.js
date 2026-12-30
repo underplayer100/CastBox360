@@ -61,31 +61,48 @@ async function stopCast() {
   await chrome.offscreen.closeDocument();
   await restorePage(at);
 }
+// The video to cast. If several could be the right one, the person chooses: pointing at a button makes its video flash in the page
+async function chooseVideo(tab) {
+  say(msg('looking'));
+  let { videos, coming } = await look(tab);
+  for (let i = 0; i < 8 && !videos.length && coming; i++) { await wait(1000); ({ videos, coming } = await look(tab)); }
+  if (videos.length < 2 || videos[1].score * 4 < videos[0].score) return videos[0] || null;
+  say(msg('which'));
+  const time = s => new Date(s * 1000).toISOString().slice(s < 3600 ? 14 : 11, 19);
+  const v = await new Promise(ok => $('videos').replaceChildren(...videos.slice(0, 6).map((v, i) => {
+    const b = Object.assign(document.createElement('button'), { textContent: `${i + 1}. ${v.playing ? '▶ ' : ''}${v.name || msg('videoOnly')}`, onclick: () => ok(v), onpointerenter: () => flash(tab, v), onfocus: () => flash(tab, v) });
+    b.append(Object.assign(document.createElement('small'), { textContent: [v.seconds && time(v.seconds), v.height && v.height + 'p'].filter(Boolean).join(' · ') }));
+    return b;
+  })));
+  $('videos').replaceChildren();
+  return v;
+}
 async function cast(ip) {
   scanning = null; // no more search: the network is for the video
   $('search').disabled = false;
   try {
-    const { id: tab, width, height } = await currentTab(), mode = $('mode').value, size = $('size').value, codec = $('codec').value, reserve = $('reserve').value;
-    if (mode === 'video' && codec !== 'jpeg') { // a plain file goes directly to the console, if it can
-      const film = await plainFile(tab);
+    const { id: tab, width, height } = await currentTab(), wish = $('mode').value, size = $('size').value, codec = $('codec').value, reserve = $('reserve').value;
+    const chosen = wish === 'video' ? await chooseVideo(tab) : null, mode = chosen ? 'video' : 'tab';
+    if (chosen && codec !== 'jpeg') { // a plain file goes directly to the console, if it can
+      const film = await plainFile(tab, chosen);
       if (film) {
         say(msg('testing'));
-        await chrome.storage.local.set({ ip, mode, size, codec, reserve, tab, direct: true });
+        await chrome.storage.local.set({ ip, mode, wish, size, codec, reserve, tab, direct: true });
         const r = await toCast({ film, ip });
         if (r && !r.error) { say(result(r)); $('stop').hidden = false; return; }
         if (r && !r.error.startsWith('film')) throw new Error(r.error === 'refused' ? msg('refused') : r.error);
         await wakeVideo(tab);
       }
     }
-    const video = mode === 'video' ? await enlargeVideo(tab, true, size === '1080') : { shape: 0 };
-    if (!video) throw new Error(msg('noVideo'));
+    const video = chosen ? await enlargeVideo(tab, chosen, true, size === '1080') : { shape: 0 };
+    if (mode !== wish) { $('mode').value = mode; showReserve(); }
     say(msg('testing'));
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab });
-    await chrome.storage.local.set({ ip, mode, size, codec, reserve, tab, direct: false });
+    await chrome.storage.local.set({ ip, mode, wish, size, codec, reserve, tab, direct: false });
     const r = await toCast({ streamId, ip, size, codec, reserve, shape: video.shape, view: width / height });
     if (r && r.error) throw new Error(r.error === 'refused' ? msg('refused') : r.error); // the hidden page cannot translate
     await playVideo(tab); // the console is ready: the video starts again, nothing is lost
-    say(result(r));
+    say((mode !== wish ? msg('wholeInstead') + ' ' : '') + result(r));
     $('stop').hidden = false;
   } catch (e) {
     const { tab } = await chrome.storage.local.get('tab');
@@ -112,10 +129,10 @@ async function apply() {
     }
     let shape;
     if (mode !== old.mode) {
-      if (mode === 'video') { const v = await enlargeVideo(old.tab, false, settings.size === '1080'); if (!v) { $('mode').value = 'tab'; showReserve(); throw new Error(msg('noVideo')); } shape = v.shape; }
+      if (mode === 'video') { const v = await enlargeVideo(old.tab, await chooseVideo(old.tab), false, settings.size === '1080'); if (!v) { $('mode').value = 'tab'; showReserve(); throw new Error(msg('noVideo')); } shape = v.shape; }
       else { await restorePage(); shape = 0; }
     } else if (mode === 'video') await inPage(old.tab, sharper, null, [settings.size === '1080' ? 'hd1080' : 'hd720'], 'MAIN').catch(() => {});
-    await chrome.storage.local.set({ ...settings, mode });
+    await chrome.storage.local.set({ ...settings, mode, wish: mode });
     const r = await chrome.runtime.sendMessage({ to: 'cast', settings, shape });
     if (mine !== turn) return; // changed again since
     if (r && r.error) throw new Error(r.error === 'refused' ? msg('refused') : r.error);
@@ -139,7 +156,7 @@ async function start() {
   document.querySelectorAll('[data-i18n]').forEach(e => e.textContent = msg(e.dataset.i18n));
   $('codec').ariaLabel = msg('codec');
   $('version').textContent = chrome.runtime.getManifest().version;
-  const { mode, size, codec, reserve } = await chrome.storage.local.get(['mode', 'size', 'codec', 'reserve']);
+  const casting = await chrome.offscreen.hasDocument(), { mode: now, wish, size, codec, reserve } = await chrome.storage.local.get(['mode', 'wish', 'size', 'codec', 'reserve']), mode = casting ? now : wish || now;
   if (mode === 'video' || mode === 'tab') $('mode').value = mode;
   if (size === '720' || size === '1080') $('size').value = size;
   if (['auto', 'h264', 'jpeg'].includes(codec)) $('codec').value = codec;
@@ -148,6 +165,6 @@ async function start() {
   document.onchange = () => { showReserve(); if (!$('stop').hidden) apply(); };
   $('search').onclick = () => search(true);
   $('stop').onclick = async () => { $('stop').hidden = true; say(msg('stopped')); await stopCast(); search(); };
-  if (await chrome.offscreen.hasDocument()) { $('stop').hidden = false; say(msg('casting')); } else search();
+  if (casting) { $('stop').hidden = false; say(msg('casting')); } else search();
 }
 start();

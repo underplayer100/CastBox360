@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.11
+
+**Only the browser extension changes.** Keep the Xbox program of 4.9.
+
+- **"The video" did nothing on some sites**: an advert or another part of the page that never finished loading, or was stuck, held the extension for ever. Now each part of the page answers by itself, and the ones that do not answer are left out.
+- **Several videos on the page?** When one does not stand out, the extension shows a list. Point at a line and its video lights up in the page.
+- A video that is still loading is waited for, and players hidden in a closed part of the page are found.
+- **No video found**: the whole tab is sent, and the extension says so, instead of stopping there.
+- A site that does not give its file to the extension within 12 seconds is cast the usual way.
+
 ## 4.10
 
 **Only the browser extension changes.** The Xbox program of 4.9 is needed for the new mode.

@@ -155,6 +155,8 @@ You can choose how the picture is sent, in the extension, in the app and when yo
 
 **Direct mode** (in the extension, chosen by itself): when the video of the page is a plain MP4 file in H.264, the file goes to the Xbox as it is and your computer does not play it any more. Move in the video of the page and the TV follows, after about 15 seconds. Sites such as YouTube, Netflix or Twitch do not give a plain file, so your computer has to play their videos.
 
+**Several videos on the page?** When one does not stand out, the extension asks which one: point at a line of the list and its video lights up in the page. If it finds no video, it sends the whole tab.
+
 With H.264 the TV shows another screen for about 3 seconds at the start: the console is starting its video decoder. It goes back to CastBox360 by itself at the end.
 Video files sent with `Send a video.bat` still use JPEG. When you cast the whole phone in H.264, the black bars on its sides are not removed.
 

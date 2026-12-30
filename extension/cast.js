@@ -23,7 +23,7 @@ async function found(ip, ms) {
 let film = null; // what the TV shows then
 async function direct({ film: { url, at }, ip }) {
   const file = new Film(url);
-  try { await file.open(); } catch (e) { throw new Error(/^film/.test(e.message) ? e.message : 'film: ' + e.message); }
+  try { await Promise.race([file.open(), wait(12000).then(() => no('slow site'))]); } catch (e) { throw new Error(/^film/.test(e.message) ? e.message : 'film: ' + e.message); }
   const info = await found(ip, 25000);
   if (!info) throw new Error('refused');
   if (!(info.cast >= 7)) throw new Error('film: old console');

@@ -15,6 +15,8 @@
   button.go { margin-bottom: 8px; font-weight: 600; background: var(--green); color: #fff }
   #stop { color: var(--red); font-weight: 600 }
   #status { min-height: 19px; margin: 10px 0 2px; color: var(--soft) }
+  #videos button { display: flex; gap: 8px; margin-top: 6px; text-align: left; overflow-wrap: anywhere }
+  #videos small { margin-left: auto; white-space: nowrap; color: var(--soft) }
   fieldset { min-width: 0; margin: 10px 0 0; padding: 0; border: 0 }
   legend { padding: 0 0 4px; font-size: 12px; color: var(--soft) }
   .choice { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--box) }
@@ -34,6 +36,7 @@
 <button id="stop" data-i18n="stop" hidden></button>
 <button id="search" data-i18n="searchAgain"></button>
 <div id="status" role="status"></div>
+<div id="videos"></div>
 <fieldset id="mode"><legend data-i18n="send"></legend><div class="choice">
   <label><input type="radio" name="mode" value="video" checked><span data-i18n="videoOnly"></span></label>
   <label><input type="radio" name="mode" value="tab"><span data-i18n="wholeTab"></span></label>

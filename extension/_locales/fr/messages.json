@@ -29,6 +29,15 @@
   "noVideo": {
     "message": "Pas de vidéo dans cette page. Lance la vidéo, ou choisis « Tout l'onglet »."
   },
+  "looking": {
+    "message": "Recherche de la vidéo dans la page…"
+  },
+  "which": {
+    "message": "Plusieurs vidéos dans cette page. Laquelle ?"
+  },
+  "wholeInstead": {
+    "message": "Vidéo introuvable : tout l’onglet est envoyé. Si la vidéo n’est pas lancée, lance-la puis choisis « La vidéo »."
+  },
   "testing": {
     "message": "Test de ton réseau…"
   },

@@ -9,10 +9,10 @@ chrome.tabs.onUpdated.addListener(async (id, change) => {
   if (id !== tab || direct || // a film sent directly does not need its page any more
     mode !== 'video' || !await chrome.offscreen.hasDocument()) return;
   const mine = ++turn, tell = shape => chrome.runtime.sendMessage({ to: 'cast', shape }).catch(() => {});
-  if ((await inPage(tab, () => !!window.castBox && window.castBox.active()).catch(() => [])).some(x => x.result)) return; // only its address changed
+  if ((await look(tab)).active) return; // only its address changed
   tell(0); // the whole page until the video is there
   for (let i = 0; i < 25 && mine === turn && await chrome.offscreen.hasDocument(); i++) {
-    const v = await enlargeVideo(tab, false, size === '1080').catch(() => false);
+    const v = await enlargeVideo(tab, await best(tab), false, size === '1080').catch(() => false);
     if (v) return tell(v.shape);
     await pause(1000);
   }

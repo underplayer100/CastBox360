@@ -29,6 +29,15 @@
   "noVideo": {
     "message": "No video on this page. Start the video first, or choose “The whole tab”."
   },
+  "looking": {
+    "message": "Looking for the video in the page…"
+  },
+  "which": {
+    "message": "Several videos on this page. Which one?"
+  },
+  "wholeInstead": {
+    "message": "No video found: the whole tab is sent. If the video is not started yet, start it, then choose “The video”."
+  },
   "testing": {
     "message": "Testing your network…"
   },
